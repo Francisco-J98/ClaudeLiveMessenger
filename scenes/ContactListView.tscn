@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/ui/ContactListView.cs" id="1_script"]
+
+[node name="ContactListView" type="VBoxContainer"]
+size_flags_vertical = 3
+script = ExtResource("1_script")

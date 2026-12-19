@@ -1,25 +1,50 @@
-# Godot 4.2+ specific ignores
-~*.dll
-
-# Godot 4+ specific ignores
+# ── Godot 4.x ────────────────────────────────────────────────
 .godot/
-.nomedia
-
-# Godot-specific ignores
 .import/
-export.cfg
-export_credentials.cfg
-*.tmp
+# Los .uid SÍ se versionan (Godot 4.4+ los usa como referencia estable).
+# Solo se filtran los .uid huérfanos antes de cada commit desde la app.
 
-# Imported translations (automatically generated from CSV files)
-*.translation
+# ── .NET ─────────────────────────────────────────────────────
+bin/
+obj/
+*.user
+*.suo
+.uid
+.import
+.vs/
+.idea/
+.vscode/
+TestResults/
+*.binlog
 
-# Mono-specific ignores
-.mono/
-data_*/
-mono_crash.*.json
-
-# Export outputs
+# ── Exportaciones ────────────────────────────────────────────
+/export/
+/builds/
+*.pck
 *.exe
-# Uncomment if your project does not version PCK files as runtime dependencies.
-# *.pck
+*.x86_64
+
+# ── Secretos (nunca deben versionarse) ───────────────────────
+*.secret.json
+credentials*.json
+*.key
+*.pem
+*.pfx
+.env
+.env.*
+
+# ── Artefactos temporales del parcheador y logs ──────────────
+*.bak
+*.clmtmp
+*.orig
+*.rej
+audit*.jsonl
+logs/
+
+# ── Sistema operativo ────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Carpeta temporal que genera el adaptador de GdUnit4 al ejecutar las pruebas de motor
+gdunit4_testadapter*/

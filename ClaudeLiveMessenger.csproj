@@ -1,0 +1,49 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <!--
+    Claude Live Messenger: proyecto principal de Godot 4.8 (.NET).
+    Todo el código C# de /scripts se compila en este ensamblado.
+    El proyecto de tests (/tests) se excluye y compila por separado.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <RootNamespace>ClaudeLiveMessenger</RootNamespace>
+    <AssemblyName>ClaudeLiveMessenger</AssemblyName>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+    <!-- Los tests xUnit viven en su propio proyecto; los de motor (GdUnit4) solo en Debug. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);tests/**</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- DPAPI (solo se invoca en Windows; protegido con OperatingSystem.IsWindows()). -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <!-- SDK oficial de Anthropic (modo API opcional, desactivado por defecto). -->
+    <PackageReference Include="Anthropic" Version="13.22.0" />
+  </ItemGroup>
+
+  <!--
+    Pruebas de motor con GdUnit4 (tema/idioma en caliente, carga de escenas). Solo en Debug:
+    las exportaciones de Godot usan ExportDebug/ExportRelease, así que ni el código de test ni
+    sus paquetes llegan al ejecutable final. Ejecutar con dotnet test y el archivo .runsettings (ver README).
+  -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <Compile Include="tests/engine/**/*.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="gdUnit4.api" Version="5.1.0-rc7" />
+    <PackageReference Include="gdUnit4.test.adapter" Version="3.2.0" />
+  </ItemGroup>
+
+  <!-- El adaptador de GdUnit4 genera esta carpeta al ejecutar los tests; nunca forma parte de la exportación. -->
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="gdunit4_testadapter*/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ClaudeLiveMessenger.Tests" />
+  </ItemGroup>
+</Project>

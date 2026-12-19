@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Tests de lógica pura (.NET 10, sin motor Godot) con xUnit v3.
+    Enlaza el código fuente de /scripts/utilities: esas clases no dependen de Godot,
+    así que se prueban rápido y en CI sin abrir el editor.
+    Ejecutar desde la raíz del repositorio:  dotnet run (con project apuntando a tests/ClaudeLiveMessenger.Tests)
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>14</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>ClaudeLiveMessenger.Tests</RootNamespace>
+    <AssemblyName>ClaudeLiveMessenger.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="../../scripts/utilities/**/*.cs" LinkBase="Linked/utilities" />
+    <Compile Include="../../scripts/core/**/*.cs" LinkBase="Linked/core" />
+    <!-- Dependen del motor Godot: se prueban con GdUnit4 (Fase 4), no con xUnit. -->
+    <Compile Remove="../../scripts/core/LocalizationManager.cs" />
+    <Compile Remove="../../scripts/core/ThemeManager.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.16" />
+    <!-- SDK oficial de Anthropic (modo API opcional, desactivado por defecto). -->
+    <PackageReference Include="Anthropic" Version="13.22.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

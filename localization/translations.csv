@@ -1,0 +1,195 @@
+keys,es_ES,en,fr
+TOOLBAR_CONNECT_LOCAL,Conectar directorio local,Connect local folder,Connecter un dossier local
+TOOLBAR_CONNECT_LOCAL_TIP,Elige la carpeta del proyecto para indexarla,Pick the project folder to index,Choisissez le dossier du projet à indexer
+TOOLBAR_COPY_PACKAGE,Copiar paquete Claude Pro,Copy Claude Pro package,Copier le paquet Claude Pro
+TOOLBAR_COPY_PACKAGE_TIP,Copia el contexto mínimo y tu petición al portapapeles y abre Claude,Copies the minimal context and your request to the clipboard and opens Claude,Copie le contexte minimal et votre demande dans le presse-papiers et ouvre Claude
+TOOLBAR_PASTE_PATCH,Pegar respuesta y parchear,Paste reply and patch,Coller la réponse et patcher
+TOOLBAR_PASTE_PATCH_TIP,Lee la respuesta de Claude del portapapeles y muestra la vista previa de cambios,Reads Claude's reply from the clipboard and previews the changes,Lit la réponse de Claude depuis le presse-papiers et prévisualise les changements
+TOOLBAR_BUILD,Compilar proyecto (dotnet build),Build project (dotnet build),Compiler le projet (dotnet build)
+TOOLBAR_BUILD_TIP,Ejecuta dotnet build en el proyecto conectado,Runs dotnet build on the connected project,Exécute dotnet build sur le projet connecté
+TOOLBAR_RESET_CHAT,Reiniciar chat (heredar resumen),Reset chat (carry summary),Réinitialiser le chat (hériter du résumé)
+TOOLBAR_RESET_CHAT_TIP,Empieza un chat nuevo con un resumen de este para ahorrar tokens,Start a new chat with a summary of this one to save tokens,Commencez un nouveau chat avec un résumé de celui-ci pour économiser des jetons
+TAB_CONTACTS,Contactos,Contacts,Contacts
+TAB_FILES,Archivos,Files,Fichiers
+CONTACTS_ME,Yo,Me,Moi
+CONTACTS_NO_PROJECT,Sin proyecto conectado,No project connected,Aucun projet connecté
+CONTACTS_GROUP_AI,Contactos IA,AI contacts,Contacts IA
+STATUS_ONLINE,Conectado,Online,En ligne
+STATUS_CODING,Programando,Coding,En train de coder
+STATUS_AWAY,Ausente,Away,Absent
+FILES_EMPTY,Conecta una carpeta para ver sus archivos,Connect a folder to see its files,Connectez un dossier pour voir ses fichiers
+FILES_COLUMN_SEND,Enviar completo,Send in full,Envoyer en entier
+FILES_COLUMN_MAP,Mapa,Map,Carte
+FILES_MAP_TOOLTIP,Incluir esta carpeta en el mapa de firmas (ninguna marcada = todo el proyecto),Include this folder in the signature map (none checked = whole project),Inclure ce dossier dans la carte des signatures (aucun coché = tout le projet)
+FILES_SUMMARY,{0} archivos completos · mapa: {1},{0} full files · map: {1},{0} fichiers complets · carte : {1}
+FILES_MAP_ALL,todo el proyecto,whole project,tout le projet
+FILES_OPEN_FOLDER,Abrir carpeta,Open folder,Ouvrir un dossier
+FILES_EXPORT_MAP,Exportar mapa,Export map,Exporter la carte
+FILES_EXPORT_MAP_TIP,Genera project_map.md para subirlo como conocimiento de tu Proyecto de claude.ai,Creates project_map.md to upload as knowledge to your claude.ai Project,Génère project_map.md à téléverser comme connaissance dans votre Projet claude.ai
+FILES_USE_PROJECT_MAP,Mapa ya subido al Proyecto de claude.ai,Map already uploaded to claude.ai Project,Carte déjà téléversée dans le Projet claude.ai
+FILES_USE_PROJECT_MAP_TIP,Los paquetes solo referencian el mapa en vez de incluirlo (máximo ahorro),Packages only reference the map instead of including it (maximum savings),Les paquets référencent la carte au lieu de l'inclure (économie maximale)
+MAP_INLINE,El mapa de firmas viaja dentro de cada paquete.,The signature map travels inside every package.,La carte des signatures voyage dans chaque paquet.
+MAP_NOT_EXPORTED,Exporta el mapa y súbelo al Proyecto de claude.ai.,Export the map and upload it to your claude.ai Project.,Exportez la carte et téléversez-la dans votre Projet claude.ai.
+MAP_UP_TO_DATE,El mapa del Proyecto está al día.,The Project map is up to date.,La carte du Projet est à jour.
+MAP_STALE,Cambiaron firmas públicas: vuelve a exportar y subir el mapa.,Public signatures changed: export and upload the map again.,Des signatures publiques ont changé : exportez et téléversez à nouveau la carte.
+STATUS_NO_PROJECT,Sin proyecto: conecta una carpeta para empezar,No project: connect a folder to start,Aucun projet : connectez un dossier pour commencer
+STATUS_TOKENS,{0} tokens · ahorro {1}% · {2} archivos completos · {3} archivos en el mapa,{0} tokens · {1}% saved · {2} full files · {3} files in map,{0} jetons · {1} % économisés · {2} fichiers complets · {3} fichiers dans la carte
+BUSY_INDEXING,Indexando…,Indexing…,Indexation…
+BUSY_PACKING,Empaquetando…,Packing…,Empaquetage…
+BUSY_PATCHING,Aplicando parche…,Applying patch…,Application du patch…
+BUSY_BUILDING,Compilando…,Building…,Compilation…
+CHAT_REQUEST_PLACEHOLDER,Escribe aquí tu petición para Claude…,Type your request for Claude here…,Écrivez ici votre demande pour Claude…
+CHAT_SEND_PACKAGE,Copiar paquete,Copy package,Copier le paquet
+CHAT_SEND_PACKAGE_TOOLTIP,Empaqueta el contexto con esta petición y lo copia al portapapeles,Packs the context with this request and copies it to the clipboard,Empaquette le contexte avec cette demande et le copie dans le presse-papiers
+CHAT_NUDGE,Zumbido,Nudge,Wizz
+CHAT_NUDGE_TOOLTIP,Sacude la ventana,Shakes the window,Fait vibrer la fenêtre
+CHAT_SAYS,{0} dice:,{0} says:,{0} dit :
+CHAT_COPY_CODE,Copiar,Copy,Copier
+DIALOG_OPEN_FOLDER,Elige la carpeta del proyecto,Choose the project folder,Choisissez le dossier du projet
+PATCH_TITLE,Parche: {0} archivos ({1}),Patch: {0} files ({1}),Patch : {0} fichiers ({1})
+PATCH_APPLY_ALL,Aplicar todo,Apply all,Tout appliquer
+PATCH_UNDO,Deshacer,Undo,Annuler
+PATCH_DISCARD,Descartar,Discard,Ignorer
+PATCH_BUILD_AFTER,Compilar después (rollback si falla),Build afterwards (rollback on failure),Compiler ensuite (retour arrière en cas d'échec)
+PATCH_INVALID,Hay bloques que no se pueden aplicar: no se escribirá nada.,Some blocks can't be applied: nothing will be written.,Certains blocs ne peuvent pas être appliqués : rien ne sera écrit.
+PATCH_OP_CREATE,crear,create,créer
+PATCH_OP_DELETE,borrar,delete,supprimer
+PATCH_OP_MODIFY,modificar,modify,modifier
+PATCH_APPLYING,Aplicando…,Applying…,Application…
+PATCH_APPLYING_BUILD,Aplicando y compilando…,Applying and building…,Application et compilation…
+PATCH_APPLIED,Parche aplicado.,Patch applied.,Patch appliqué.
+PATCH_APPLIED_BUILT,Parche aplicado y compilado en {0}.,Patch applied and built in {0}.,Patch appliqué et compilé en {0}.
+PATCH_UNDONE,Parche deshecho: archivos restaurados.,Patch undone: files restored.,Patch annulé : fichiers restaurés.
+PATCH_DISCARDED,Descartado.,Discarded.,Ignoré.
+BUILD_OK,Compilación correcta ({0}).,Build succeeded ({0}).,Compilation réussie ({0}).
+BUILD_FAILED,La compilación falló ({0}):,Build failed ({0}):,La compilation a échoué ({0}) :
+RESET_TITLE,Reiniciar chat heredando un resumen,Reset chat carrying a summary,Réinitialiser le chat avec un résumé
+RESET_STEP1,1. Copia esta petición y pégala en el chat actual de Claude.,1. Copy this request and paste it into the current Claude chat.,1. Copiez cette demande et collez-la dans le chat Claude actuel.
+RESET_COPY_REQUEST,Copiar petición de resumen,Copy summary request,Copier la demande de résumé
+RESET_STEP2,2. Pega aquí el resumen que te devuelva Claude. Viajará en el primer paquete del chat nuevo.,2. Paste Claude's summary here. It will travel in the first package of the new chat.,2. Collez ici le résumé de Claude. Il voyagera dans le premier paquet du nouveau chat.
+RESET_SUMMARY_PLACEHOLDER,Resumen de la sesión…,Session summary…,Résumé de la session…
+RESET_CONFIRM,Reiniciar chat,Reset chat,Réinitialiser le chat
+MSG_FOLDER_NOT_FOUND,No existe la carpeta: {0},Folder not found: {0},Dossier introuvable : {0}
+MSG_PROJECT_CONNECTED,"Proyecto conectado: {0} ({1} archivos útiles, {2} descartados).","Project connected: {0} ({1} useful files, {2} skipped).","Projet connecté : {0} ({1} fichiers utiles, {2} ignorés)."
+MSG_ERROR,Error: {0},Error: {0},Erreur : {0}
+MSG_CONNECT_FIRST,Primero conecta una carpeta de proyecto.,Connect a project folder first.,Connectez d'abord un dossier de projet.
+MSG_WRITE_REQUEST,Escribe tu petición en la caja de abajo antes de copiar el paquete.,Type your request in the box below before copying the package.,Écrivez votre demande dans la zone ci-dessous avant de copier le paquet.
+MSG_PACKAGE_COPIED,"Paquete copiado al portapapeles: {0} tokens, ahorro {1}%, {2} archivos completos. Pégalo en Claude con Ctrl+V.","Package copied to the clipboard: {0} tokens, {1}% saved, {2} full files. Paste it into Claude with Ctrl+V.","Paquet copié dans le presse-papiers : {0} jetons, {1} % économisés, {2} fichiers complets. Collez-le dans Claude avec Ctrl+V."
+MSG_PACKAGE_SKIPPED,Omitidos: {0},Skipped: {0},Ignorés : {0}
+MSG_BAD_CLAUDE_URL,La URL de Claude configurada no es https://claude.ai: no se abre el navegador.,The configured Claude URL is not https://claude.ai: the browser was not opened.,L'URL Claude configurée n'est pas https://claude.ai : le navigateur n'a pas été ouvert.
+MSG_CLIPBOARD_EMPTY,El portapapeles está vacío: copia antes la respuesta de Claude.,The clipboard is empty: copy Claude's reply first.,Le presse-papiers est vide : copiez d'abord la réponse de Claude.
+MSG_DOTNET_MISSING,No se encontró dotnet: instala el SDK de .NET 10 y vuelve a intentarlo.,dotnet was not found: install the .NET 10 SDK and try again.,dotnet est introuvable : installez le SDK .NET 10 et réessayez.
+MSG_MAP_EXPORTED,Mapa exportado a {0} ({1} archivos) y copiado al portapapeles. Súbelo al conocimiento de tu Proyecto de claude.ai.,Map exported to {0} ({1} files) and copied to the clipboard. Upload it to your claude.ai Project knowledge.,Carte exportée vers {0} ({1} fichiers) et copiée dans le presse-papiers. Téléversez-la dans les connaissances de votre Projet claude.ai.
+MSG_CHAT_RESET,Chat reiniciado.,Chat reset.,Chat réinitialisé.
+MSG_CHAT_RESET_WITH_SUMMARY,Chat reiniciado. El resumen viajará en el próximo paquete; abre un chat nuevo en Claude.,Chat reset. The summary will travel in the next package; open a new chat in Claude.,Chat réinitialisé. Le résumé voyagera dans le prochain paquet ; ouvrez un nouveau chat dans Claude.
+MSG_NUDGE_SENT,¡Has enviado un zumbido!,You sent a nudge!,Vous avez envoyé un wizz !
+TOOLBAR_GITHUB,Conectar GitHub,Connect GitHub,Connecter GitHub
+TOOLBAR_GITHUB_TIP,"Repositorio y rama, commit, push y Pull Request en un clic","Repository and branch, commit, push and Pull Request in one click","Dépôt et branche, commit, push et Pull Request en un clic"
+TAB_CLAUDE,Claude,Claude,Claude
+CLAUDE_PLAN,Claude {0} · sesión en tu navegador,Claude {0} · session in your browser,Claude {0} · session dans votre navigateur
+CLAUDE_SESSION_NOTE,La app no inicia sesión ni lee tu cuenta: usa la sesión de claude.ai de tu navegador. El plan y el uso se consultan en los ajustes de claude.ai.,The app never signs in or reads your account: it uses your browser's claude.ai session. Check your plan and usage in claude.ai settings.,L'application ne se connecte pas et ne lit pas votre compte : elle utilise la session claude.ai de votre navigateur. Consultez votre forfait et votre utilisation dans les paramètres de claude.ai.
+CLAUDE_OPEN,Abrir claude.ai,Open claude.ai,Ouvrir claude.ai
+CLAUDE_SETTINGS,Ajustes y uso,Settings and usage,Paramètres et utilisation
+CLAUDE_AUTO_OPEN,Abrir el navegador al copiar el paquete,Open the browser when copying the package,Ouvrir le navigateur en copiant le paquet
+CLAUDE_AUTO_OPEN_TIP,Desactívalo si prefieres pegar en una pestaña de Claude que ya tienes abierta,Turn it off if you prefer pasting into a Claude tab you already have open,Désactivez-le si vous préférez coller dans un onglet Claude déjà ouvert
+CLAUDE_PROJECTS,Proyectos activos de claude.ai,Active claude.ai Projects,Projets claude.ai actifs
+CLAUDE_NO_PROJECTS,Aún no hay Proyectos. Añade la URL de tu Proyecto de claude.ai para abrirlo al copiar el paquete.,No Projects yet. Add your claude.ai Project URL to open it when copying the package.,Aucun Projet pour l'instant. Ajoutez l'URL de votre Projet claude.ai pour l'ouvrir en copiant le paquet.
+CLAUDE_LINKED,vinculado a esta carpeta,linked to this folder,lié à ce dossier
+CLAUDE_REMOVE,Quitar de la lista,Remove from list,Retirer de la liste
+CLAUDE_ADD_PROJECT,Añadir Proyecto (copia su URL desde la barra del navegador),Add Project (copy its URL from the browser bar),Ajouter un Projet (copiez son URL depuis la barre du navigateur)
+CLAUDE_PROJECT_NAME,Nombre del Proyecto,Project name,Nom du Projet
+CLAUDE_LINK_CURRENT,Vincular a la carpeta actual,Link to the current folder,Lier au dossier actuel
+CLAUDE_ADD_BUTTON,Añadir,Add,Ajouter
+CLAUDE_ADD_INVALID,Escribe un nombre y una URL https://claude.ai/…,Enter a name and an https://claude.ai/… URL,Saisissez un nom et une URL https://claude.ai/…
+CLAUDE_RECENT_LOCAL,Proyectos locales recientes,Recent local projects,Projets locaux récents
+CLAUDE_RECENT_REMOVE,"Quitar de recientes (no borra la carpeta ni sus archivos)","Remove from recents (does not delete the folder or its files)","Retirer des récents (ne supprime ni le dossier ni ses fichiers)"
+CLAUDE_RECENT_REMOVE_OPEN,"Es la carpeta abierta: abre otra para poder quitarla de recientes","This folder is open: open another one to remove it from recents","Ce dossier est ouvert : ouvrez-en un autre pour le retirer des récents"
+CLAUDE_NO_RECENT,Aún no hay proyectos locales recientes.,No recent local projects yet.,Aucun projet local récent pour l'instant.
+STATUS_THEME,Tema,Theme,Thème
+STATUS_LANGUAGE,Idioma,Language,Langue
+THEME_LIGHT,Claro,Light,Clair
+THEME_DARK,Oscuro,Dark,Sombre
+THEME_NIGHT,Noche OLED,OLED night,Nuit OLED
+GITHUB_TITLE,Conectar GitHub,Connect GitHub,Connecter GitHub
+GITHUB_CLOSE,Cerrar,Close,Fermer
+GITHUB_NO_TOKEN,Sin conectar: pega un token de GitHub (permisos Contents y Pull requests de lectura y escritura).,Not connected: paste a GitHub token (Contents and Pull requests read & write).,Non connecté : collez un jeton GitHub (Contents et Pull requests en lecture et écriture).
+GITHUB_CHECKING,Comprobando el token…,Checking the token…,Vérification du jeton…
+GITHUB_CONNECTED_AS,Conectado como @{0},Connected as @{0},Connecté en tant que @{0}
+GITHUB_TOKEN_ERROR,El token no funciona: {0},The token doesn't work: {0},Le jeton ne fonctionne pas : {0}
+GITHUB_TOKEN_PLACEHOLDER,Token de GitHub (se guarda cifrado en tu equipo),GitHub token (stored encrypted on your computer),Jeton GitHub (stocké chiffré sur votre ordinateur)
+GITHUB_SAVE_TOKEN,Guardar token,Save token,Enregistrer le jeton
+GITHUB_CREATE_TOKEN,Crear token,Create token,Créer un jeton
+GITHUB_LOGOUT,Cerrar sesión de GitHub,Sign out of GitHub,Se déconnecter de GitHub
+GITHUB_GIT_MISSING,No se encontró git: instálalo para hacer commits.,git was not found: install it to commit.,git est introuvable : installez-le pour faire des commits.
+GITHUB_NOT_A_REPO,Esta carpeta no es un repositorio Git.,This folder is not a Git repository.,Ce dossier n'est pas un dépôt Git.
+GITHUB_REPO,Repositorio {0} · rama actual {1},Repository {0} · current branch {1},Dépôt {0} · branche actuelle {1}
+GITHUB_REMOTE_NOT_GITHUB,El remoto 'origin' no es un repositorio HTTPS de github.com ({0}): solo se puede hacer commit local.,The 'origin' remote is not an HTTPS github.com repository ({0}): only local commits are possible.,Le dépôt distant 'origin' n'est pas un dépôt HTTPS github.com ({0}) : seuls les commits locaux sont possibles.
+GITHUB_API_ERROR,Error de la API de GitHub: {0},GitHub API error: {0},Erreur de l'API GitHub : {0}
+GITHUB_CHANGES,Cambios (marcados = se incluyen en el commit),Changes (checked = included in the commit),Modifications (cochées = incluses dans le commit)
+GITHUB_HYGIENE,{0} relevantes · {1} .uid de sus archivos · {2} .uid huérfanos excluidos · {3} otros sin marcar,{0} relevant · {1} companion .uid · {2} orphan .uid excluded · {3} others unchecked,{0} pertinents · {1} .uid associés · {2} .uid orphelins exclus · {3} autres non cochés
+GITHUB_ORPHAN_UID,".uid huérfano: su archivo ya no existe, no se confirma","Orphan .uid: its file no longer exists, not committed","Fichier .uid orphelin : son fichier n'existe plus, non validé"
+GITHUB_BRANCH,Rama,Branch,Branche
+GITHUB_BASE,Base del PR,PR base,Base de la PR
+GITHUB_MESSAGE,Mensaje,Message,Message
+GITHUB_MESSAGE_PLACEHOLDER,Mensaje del commit (también título del PR),Commit message (also the PR title),Message du commit (aussi titre de la PR)
+GITHUB_BODY_PLACEHOLDER,Descripción del Pull Request (opcional),Pull Request description (optional),Description de la Pull Request (facultatif)
+GITHUB_DRAFT,Abrir como borrador,Open as draft,Ouvrir en brouillon
+GITHUB_COMMIT_ONLY,Solo commit,Commit only,Commit seulement
+GITHUB_COMMIT_PUSH_PR,"Commit, push y abrir PR","Commit, push & open PR","Commit, push et ouvrir la PR"
+GITHUB_FORM_INVALID,"Marca al menos un archivo, escribe un mensaje y usa un nombre de rama válido.","Check at least one file, write a message and use a valid branch name.","Cochez au moins un fichier, écrivez un message et utilisez un nom de branche valide."
+GITHUB_STEP_BRANCH,Creando rama…,Creating branch…,Création de la branche…
+GITHUB_STEP_STAGE,Preparando archivos…,Staging files…,Préparation des fichiers…
+GITHUB_STEP_COMMIT,Haciendo commit…,Committing…,Commit en cours…
+GITHUB_STEP_PUSH,Subiendo la rama (push)…,Pushing the branch…,Envoi de la branche (push)…
+GITHUB_STEP_PR,Abriendo el Pull Request…,Opening the Pull Request…,Ouverture de la Pull Request…
+GITHUB_PR_CREATED,PR #{0} creado: {1},PR #{0} created: {1},PR n° {0} créée : {1}
+MSG_COMMITTED,Commit hecho: {0},Committed: {0},Commit effectué : {0}
+MSG_PR_CREATED,Pull Request abierto: {0},Pull Request opened: {0},Pull Request ouverte : {0}
+CONTACT_OPUS_ARCHITECT_NAME,Claude Opus - Arquitecto,Claude Opus - Architect,Claude Opus - Architecte
+CONTACT_OPUS_ARCHITECT_STATUS,"Diseño, refactors y decisiones de arquitectura","Design, refactors and architecture decisions","Conception, refactorisations et décisions d'architecture"
+CONTACT_OPUS_ZERO_GC_REVIEWER_NAME,Claude Opus - Revisor Zero-GC,Claude Opus - Zero-GC Reviewer,Claude Opus - Réviseur Zero-GC
+CONTACT_OPUS_ZERO_GC_REVIEWER_STATUS,"Rendimiento, asignaciones y seguridad","Performance, allocations and security","Performances, allocations et sécurité"
+CONTACT_SONNET_TESTS_NAME,Claude Sonnet - Pruebas,Claude Sonnet - Tests,Claude Sonnet - Tests
+CONTACT_SONNET_TESTS_STATUS,Tests xUnit y casos límite,xUnit tests and edge cases,Tests xUnit et cas limites
+CHAT_SEND_API,Enviar por API,Send via API,Envoyer via l'API
+CHAT_SEND_API_TOOLTIP,"Envía el paquete a la API de Anthropic y muestra la respuesta aquí. Se paga por uso, aparte de Claude Pro.","Sends the package to the Anthropic API and shows the reply here. Billed per use, separately from Claude Pro.","Envoie le paquet à l'API Anthropic et affiche la réponse ici. Facturé à l'usage, en plus de Claude Pro."
+CHAT_API_CANCEL,Cancelar envío,Cancel sending,Annuler l'envoi
+BUSY_API,Esperando a la API…,Waiting for the API…,En attente de l'API…
+API_SECTION,API de Anthropic (opcional),Anthropic API (optional),API Anthropic (facultative)
+API_NOTE,"Las respuestas llegan directas al chat, sin copiar y pegar. Se paga por uso con créditos de la consola de Anthropic, aparte de tu suscripción Pro. Desactivada por defecto.","Replies arrive straight in the chat, with no copy and paste. Billed per use with Anthropic Console credits, separately from your Pro subscription. Off by default.","Les réponses arrivent directement dans le chat, sans copier-coller. Facturé à l'usage avec des crédits de la console Anthropic, en plus de votre abonnement Pro. Désactivée par défaut."
+API_ENABLE,Usar la API,Use the API,Utiliser l'API
+API_ENABLE_TIP,Muestra el botón «Enviar por API» en el chat,Shows the “Send via API” button in the chat,Affiche le bouton « Envoyer via l'API » dans le chat
+API_KEY_PLACEHOLDER,Clave API (sk-ant-…),API key (sk-ant-…),Clé API (sk-ant-…)
+API_KEY_SAVE,Guardar clave,Save key,Enregistrer la clé
+API_KEY_DELETE,Borrar clave,Delete key,Supprimer la clé
+API_KEY_SAVED,Clave guardada y cifrada en este equipo.,Key saved and encrypted on this computer.,Clé enregistrée et chiffrée sur cet ordinateur.
+API_KEY_MISSING,No hay clave guardada.,No key saved.,Aucune clé enregistrée.
+API_ALWAYS_WARN,Avisar siempre de los créditos de pago,Always warn about paid credits,Toujours avertir des crédits payants
+API_SESSION_COST,Esta sesión: {0} · {1} tokens de entrada · {2} de salida,This session: {0} · {1} input tokens · {2} output,Cette session : {0} · {1} jetons en entrée · {2} en sortie
+API_WARN_TITLE,Créditos de pago,Paid credits,Crédits payants
+API_WARN_TEXT,"El modo API usa la API de Anthropic, que se paga por uso con créditos de tu cuenta de la consola de Anthropic. Es un coste adicional, aparte de tu suscripción Claude Pro, y cada envío puede consumir créditos. ¿Quieres continuar?","API mode uses the Anthropic API, which is billed per use with credits from your Anthropic Console account. It is an extra cost, separate from your Claude Pro subscription, and every send may use credits. Do you want to continue?","Le mode API utilise l'API Anthropic, facturée à l'usage avec les crédits de votre compte de la console Anthropic. C'est un coût supplémentaire, en plus de votre abonnement Claude Pro, et chaque envoi peut consommer des crédits. Voulez-vous continuer ?"
+API_WARN_OK,OK,OK,OK
+API_WARN_OK_DONT_SHOW,OK y no volver a mostrar,OK and don't show again,OK et ne plus afficher
+API_WARN_CANCEL,Cancelar,Cancel,Annuler
+API_NO_KEY,Guarda tu clave API en la pestaña Claude para usar el modo API.,Save your API key in the Claude tab to use API mode.,Enregistrez votre clé API dans l'onglet Claude pour utiliser le mode API.
+API_KEY_INVALID,Esa clave no parece de Anthropic (debe empezar por sk-ant-). No se ha guardado.,That doesn't look like an Anthropic key (it must start with sk-ant-). It was not saved.,Cette clé ne semble pas venir d'Anthropic (elle doit commencer par sk-ant-). Elle n'a pas été enregistrée.
+API_KEY_STORED,Clave API guardada (cifrada).,API key saved (encrypted).,Clé API enregistrée (chiffrée).
+API_KEY_REMOVED,Clave API borrada de este equipo.,API key deleted from this computer.,Clé API supprimée de cet ordinateur.
+API_CONVERSATION_RESTARTED,"Conversación API nueva: cambió el modelo, el mapa o las instrucciones, o se llegó al máximo de turnos.","New API conversation: the model, map or instructions changed, or the turn limit was reached.","Nouvelle conversation API : le modèle, la carte ou les instructions ont changé, ou la limite de tours est atteinte."
+API_ERROR,Error de la API: {0} {1},API error: {0} {1},Erreur de l'API : {0} {1}
+API_ERROR_NONE,,,
+API_ERROR_UNAUTHORIZED,la clave no es válida o fue revocada.,the key is invalid or was revoked.,la clé est invalide ou a été révoquée.
+API_ERROR_RATELIMITED,límite de uso alcanzado; espera un poco.,rate limit reached; wait a little.,limite d'utilisation atteinte ; patientez un peu.
+API_ERROR_OVERLOADED,el servicio está saturado; inténtalo de nuevo.,the service is overloaded; try again.,le service est surchargé ; réessayez.
+API_ERROR_BADREQUEST,petición rechazada (revisa el modelo y los ajustes).,request rejected (check the model and settings).,requête refusée (vérifiez le modèle et les réglages).
+API_ERROR_SERVER,error del servidor de Anthropic.,Anthropic server error.,erreur du serveur d'Anthropic.
+API_ERROR_NETWORK,sin conexión o tiempo de espera agotado.,no connection or timed out.,pas de connexion ou délai dépassé.
+API_ERROR_OTHER,error inesperado.,unexpected error.,erreur inattendue.
+API_REFUSED,Claude ha rechazado la petición (categoría: {0}). Reformúlala o usa el flujo Claude Pro.,Claude declined the request (category: {0}). Rephrase it or use the Claude Pro flow.,Claude a refusé la requête (catégorie : {0}). Reformulez-la ou utilisez le flux Claude Pro.
+API_EMPTY_REPLY,(respuesta vacía),(empty reply),(réponse vide)
+API_TRUNCATED,La respuesta llegó al límite de tokens y puede estar incompleta.,The reply hit the token limit and may be incomplete.,La réponse a atteint la limite de jetons et peut être incomplète.
+API_FELL_BACK,Un filtro de seguridad rechazó el primer intento; respondió {0}. Ambos intentos cuentan en el coste.,A safety filter declined the first attempt; {0} answered. Both attempts count toward the cost.,Un filtre de sécurité a refusé la première tentative ; {0} a répondu. Les deux tentatives comptent dans le coût.
+API_COST_LINE,API · {0} · entrada {1} tokens ({2} de caché) · salida {3} · ≈ {4} · sesión {5},API · {0} · input {1} tokens ({2} from cache) · output {3} · ≈ {4} · session {5},API · {0} · entrée {1} jetons ({2} en cache) · sortie {3} · ≈ {4} · session {5}
+API_COST_UNKNOWN,precio desconocido,unknown price,prix inconnu
+API_CANCELLED,Envío por API cancelado.,API send cancelled.,Envoi via l'API annulé.
+API_ERROR_INSECUREENDPOINT,base_url debe ser HTTPS; la clave no se ha enviado:,base_url must be HTTPS; the key was not sent:,base_url doit être en HTTPS ; la clé n'a pas été envoyée :
