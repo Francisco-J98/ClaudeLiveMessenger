@@ -110,6 +110,15 @@ antes de cada commit (SEC-11).
 - Se crean copias `.bak` de todos los archivos afectados y se escribe; si una escritura o la compilación falla, se
   restauran **todos** y se borran los creados.
 - `Deshacer` solo restaura si los archivos no se han modificado después del parche; si cambiaron, avisa y no toca nada.
+- Un bloque `SEARCH/REPLACE` sin cerrar (respuesta cortada) invalida el archivo: nunca se aplica un cambio a medias.
+- Solo se parchean archivos de texto UTF-8 válido y sin bytes nulos; los demás se rechazan en la vista previa.
+- Cualquier excepción al escribir o al compilar dispara la reversión. La reversión intenta restaurar **todos** los
+  archivos aunque alguno falle, informa de los que no pudo restaurar y conserva sus `.bak`.
+- La caché de firmas guarda la ruta ya validada y con ella solo consulta tamaño y fecha; si el archivo cambió, la
+  ruta vuelve a pasar por `PathGuard` antes de leer el contenido (prueba
+  `CachedFileReplacedBySymlinkOutsideTheProjectIsNotRead`).
+- Un almacén de credenciales ilegible nunca devuelve datos: leer falla, y guardar una credencial nueva lo sustituye
+  por uno vacío con clave maestra nueva.
 
 ## 7. Riesgos residuales y limitaciones
 

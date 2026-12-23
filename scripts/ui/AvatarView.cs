@@ -12,6 +12,12 @@ public partial class AvatarView : Control
     private Color _fill = Color.FromHtml("#2B7BD6");
     private Color _ring = Color.FromHtml("#3CB043");
 
+    // Los StyleBox se crean una vez y se reutilizan: antes cada redibujado (cambio de tema, de tamaño, de estado…)
+    // creaba tres recursos nativos nuevos por avatar.
+    private StyleBoxFlat? _ringBox;
+    private StyleBoxFlat? _fillBox;
+    private StyleBoxFlat? _glossBox;
+
     public AvatarView()
     {
         CustomMinimumSize = new Vector2(48, 48);
@@ -23,6 +29,11 @@ public partial class AvatarView : Control
         get => _initials;
         set
         {
+            if (_initials == value)
+            {
+                return;
+            }
+
             _initials = value;
             QueueRedraw();
         }
@@ -33,6 +44,11 @@ public partial class AvatarView : Control
         get => _fill;
         set
         {
+            if (_fill == value)
+            {
+                return;
+            }
+
             _fill = value;
             QueueRedraw();
         }
@@ -43,6 +59,11 @@ public partial class AvatarView : Control
         get => _ring;
         set
         {
+            if (_ring == value)
+            {
+                return;
+            }
+
             _ring = value;
             QueueRedraw();
         }
@@ -65,20 +86,23 @@ public partial class AvatarView : Control
         var outer = new Rect2(Vector2.Zero, new Vector2(side, side));
         int radius = (int)(side * 0.22f);
 
-        var ring = new StyleBoxFlat { BgColor = _ring, AntiAliasing = true };
-        ring.SetCornerRadiusAll(radius);
-        DrawStyleBox(ring, outer);
+        _ringBox ??= new StyleBoxFlat { AntiAliasing = true };
+        _ringBox.BgColor = _ring;
+        _ringBox.SetCornerRadiusAll(radius);
+        DrawStyleBox(_ringBox, outer);
 
         float inset = Mathf.Max(3f, side * 0.08f);
         var inner = outer.Grow(-inset);
-        var fill = new StyleBoxFlat { BgColor = _fill, AntiAliasing = true };
-        fill.SetCornerRadiusAll(Mathf.Max(2, radius - (int)inset));
-        DrawStyleBox(fill, inner);
+        int innerRadius = Mathf.Max(2, radius - (int)inset);
+        _fillBox ??= new StyleBoxFlat { AntiAliasing = true };
+        _fillBox.BgColor = _fill;
+        _fillBox.SetCornerRadiusAll(innerRadius);
+        DrawStyleBox(_fillBox, inner);
 
         // Brillo superior (efecto cristal).
-        var gloss = new StyleBoxFlat { BgColor = new Color(1, 1, 1, 0.18f), AntiAliasing = true };
-        gloss.SetCornerRadiusAll(Mathf.Max(2, radius - (int)inset));
-        DrawStyleBox(gloss, new Rect2(inner.Position, new Vector2(inner.Size.X, inner.Size.Y * 0.45f)));
+        _glossBox ??= new StyleBoxFlat { BgColor = new Color(1, 1, 1, 0.18f), AntiAliasing = true };
+        _glossBox.SetCornerRadiusAll(innerRadius);
+        DrawStyleBox(_glossBox, new Rect2(inner.Position, new Vector2(inner.Size.X, inner.Size.Y * 0.45f)));
 
         Font font = GetThemeDefaultFont();
         int fontSize = (int)(side * 0.36f);

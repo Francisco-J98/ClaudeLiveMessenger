@@ -53,6 +53,23 @@ public sealed class LocalSecretStore
     /// <summary>Ruta del archivo cifrado (para diagnóstico, nunca su contenido).</summary>
     public string CredentialsPath => _credentialsPath;
 
+    /// <summary>
+    /// Como <see cref="TryGet"/>, pero un almacén ilegible (dañado o cifrado con otra clave) cuenta como "sin secreto"
+    /// en lugar de lanzar. Para la interfaz, donde un archivo corrupto no debe dejar un botón sin respuesta.
+    /// </summary>
+    public bool TryGetOrDefault(string key, out string value)
+    {
+        try
+        {
+            return TryGet(key, out value);
+        }
+        catch (Exception ex) when (ex is CryptographicException or IOException or UnauthorizedAccessException or JsonException)
+        {
+            value = string.Empty;
+            return false;
+        }
+    }
+
     public bool TryGet(string key, out string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
@@ -76,7 +93,20 @@ public sealed class LocalSecretStore
         ArgumentNullException.ThrowIfNull(value);
         lock (_gate)
         {
-            Dictionary<string, string> all = LoadAll();
+            Dictionary<string, string> all;
+            try
+            {
+                all = LoadAll();
+            }
+            catch (CryptographicException)
+            {
+                // Almacén ilegible (archivo dañado, o clave maestra perdida o de otro usuario): sus secretos ya
+                // no se pueden recuperar. Sin esto, guardar un token nuevo fallaría para siempre.
+                File.Delete(_credentialsPath);
+                File.Delete(_masterKeyPath);
+                all = new Dictionary<string, string>(StringComparer.Ordinal);
+            }
+
             all[key] = value;
             SaveAll(all);
         }

@@ -23,6 +23,9 @@ public partial class GitHubDialog : AcceptDialog
     private string? _owner;
     private string? _repo;
     private string? _currentBranch;
+    private bool _refreshing;
+    private bool _refreshAgain;
+    private bool _running;
 
     private Label _account = null!;
     private HBoxContainer _tokenRow = null!;
@@ -73,14 +76,23 @@ public partial class GitHubDialog : AcceptDialog
         _tokenRow.AddThemeConstantOverride("separation", 6);
         _token = new LineEdit { Secret = true, PlaceholderText = "GITHUB_TOKEN_PLACEHOLDER", SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, CustomMinimumSize = new Vector2(0, WlmThemeFactory.MinTouchSize) };
         _tokenRow.AddChild(_token);
-        _tokenRow.AddChild(MakeButton("GITHUB_SAVE_TOKEN", () => _ = SaveTokenAsync()));
+        _tokenRow.AddChild(MakeButton("GITHUB_SAVE_TOKEN", () => Run(SaveTokenAsync())));
+        _token.TextSubmitted += _ => Run(SaveTokenAsync());
         _tokenRow.AddChild(MakeButton("GITHUB_CREATE_TOKEN", () => OS.ShellOpen(TokenUrl)));
         column.AddChild(_tokenRow);
         _logout = MakeButton("GITHUB_LOGOUT", () =>
         {
-            _secrets.Remove(SecretKeys.GitHubToken);
+            try
+            {
+                _secrets.Remove(SecretKeys.GitHubToken);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+            {
+                _secrets.Clear(); // almacén ilegible: cerrar sesión lo elimina entero
+            }
+
             _audit?.Info(AuditCategory.Security, "token-removed", "github", "ok");
-            _ = RefreshAsync();
+            Run(RefreshAsync());
         });
         column.AddChild(_logout);
 
@@ -117,8 +129,8 @@ public partial class GitHubDialog : AcceptDialog
 
         var actions = new HFlowContainer();
         actions.AddThemeConstantOverride("h_separation", 8);
-        _commitOnly = MakeButton("GITHUB_COMMIT_ONLY", () => _ = RunAsync(pushAndPr: false));
-        _commitPushPr = MakeButton("GITHUB_COMMIT_PUSH_PR", () => _ = RunAsync(pushAndPr: true));
+        _commitOnly = MakeButton("GITHUB_COMMIT_ONLY", () => Run(RunAsync(pushAndPr: false)));
+        _commitPushPr = MakeButton("GITHUB_COMMIT_PUSH_PR", () => Run(RunAsync(pushAndPr: true)));
         actions.AddChild(_commitOnly);
         actions.AddChild(_commitPushPr);
         column.AddChild(actions);
@@ -135,9 +147,62 @@ public partial class GitHubDialog : AcceptDialog
         await RefreshAsync();
     }
 
+    /// <summary>
+    /// Operación lanzada desde un botón: cualquier error inesperado se escribe en el registro del diálogo en lugar de
+    /// perderse (antes el botón simplemente "no hacía nada").
+    /// </summary>
+    private async void Run(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (OperationCanceledException)
+        {
+            // Cierre de la app o tiempo de espera.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            GD.PushError(ex.ToString());
+            _audit?.Error(AuditCategory.GitHub, "dialog", _root, "failed", ex.Message);
+            if (IsInstanceValid(this) && IsInsideTree())
+            {
+                Log(ex.Message, error: true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Refresca cuenta, repositorio y cambios. Las llamadas que llegan mientras hay un refresco en curso se funden en
+    /// uno más al terminar: dos refrescos a la vez duplicaban las filas de ramas y de archivos.
+    /// </summary>
     private async Task RefreshAsync()
     {
-        bool hasToken = _secrets.TryGet(SecretKeys.GitHubToken, out _);
+        if (_refreshing)
+        {
+            _refreshAgain = true;
+            return;
+        }
+
+        _refreshing = true;
+        try
+        {
+            do
+            {
+                _refreshAgain = false;
+                await RefreshCoreAsync();
+            }
+            while (_refreshAgain);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
+    private async Task RefreshCoreAsync()
+    {
+        bool hasToken = _secrets.TryGetOrDefault(SecretKeys.GitHubToken, out _);
         _tokenRow.Visible = !hasToken;
         _logout.Visible = hasToken;
         _account.Text = TranslationServer.Translate(hasToken ? "GITHUB_CHECKING" : "GITHUB_NO_TOKEN");
@@ -148,13 +213,22 @@ public partial class GitHubDialog : AcceptDialog
                 GitHubUser user = await _github.GetAuthenticatedUserAsync();
                 _account.Text = LocalizationManager.Format("GITHUB_CONNECTED_AS", user.Login);
             }
-            catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
             {
                 _account.Text = LocalizationManager.Format("GITHUB_TOKEN_ERROR", ex.Message);
             }
         }
 
-        await LoadRepositoryAsync(hasToken);
+        try
+        {
+            await LoadRepositoryAsync(hasToken);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
+        {
+            // git status falló (repositorio dañado, carpeta desmontada…): se muestra y se desactivan las acciones.
+            Log(ex.Message, error: true);
+            SetActionsEnabled(false, false);
+        }
     }
 
     private async Task LoadRepositoryAsync(bool hasToken)
@@ -201,7 +275,7 @@ public partial class GitHubDialog : AcceptDialog
                     _base.AddItem(branch.Name);
                 }
             }
-            catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or TaskCanceledException or InvalidOperationException or System.Text.Json.JsonException)
             {
                 Log(LocalizationManager.Format("GITHUB_API_ERROR", ex.Message), error: true);
             }
@@ -293,7 +367,16 @@ public partial class GitHubDialog : AcceptDialog
             return;
         }
 
-        _secrets.Set(SecretKeys.GitHubToken, token);
+        try
+        {
+            _secrets.Set(SecretKeys.GitHubToken, token);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            Log(ex.Message, error: true);
+            return;
+        }
+
         _token.Text = string.Empty;
         _audit?.Info(AuditCategory.Security, "token-saved", "github", "ok");
         await RefreshAsync();
@@ -301,6 +384,11 @@ public partial class GitHubDialog : AcceptDialog
 
     private async Task RunAsync(bool pushAndPr)
     {
+        if (_running)
+        {
+            return; // doble clic: un solo commit
+        }
+
         List<string> paths = SelectedPaths();
         string message = _message.Text.Trim();
         string branch = _branch.Text.Trim();
@@ -310,6 +398,7 @@ public partial class GitHubDialog : AcceptDialog
             return;
         }
 
+        _running = true;
         SetActionsEnabled(false, false);
         try
         {
@@ -354,15 +443,18 @@ public partial class GitHubDialog : AcceptDialog
 
             PullRequestCreated?.Invoke(pr.HtmlUrl);
         }
-        catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or InvalidOperationException or ArgumentException or TaskCanceledException or System.ComponentModel.Win32Exception)
+        catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or InvalidOperationException or ArgumentException or TaskCanceledException or System.ComponentModel.Win32Exception or IOException or System.Text.Json.JsonException)
         {
             Log(ex.Message, error: true);
             _audit?.Error(AuditCategory.GitHub, "commit-push-pr", _root, "failed", ex.Message);
         }
         finally
         {
-            await LoadRepositoryAsync(_secrets.TryGet(SecretKeys.GitHubToken, out _));
+            _running = false;
         }
+
+        // Fuera del finally: si recargar el repositorio falla, el error se muestra en vez de tapar el anterior.
+        await RefreshAsync();
     }
 
     private async Task<bool> Step(string key, Task<ProcessResult> operation)

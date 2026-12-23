@@ -70,6 +70,8 @@ public class ThemeAndLocaleEngineTests
         AssertThat(WlmPalette.ById("light").Background.ToHtml(false)).IsEqual("f4f7fa");
         AssertThat(WlmPalette.ById("dark").Background.ToHtml(false)).IsEqual("16181d");
         AssertThat(WlmPalette.ById("night").Background.ToHtml(false)).IsEqual("000000");
+        AssertThat(WlmPalette.ById("xp").Background.ToHtml(false)).IsEqual("d6dff7");
+        AssertThat(ThemeManager.SupportedThemes.Contains("xp")).IsTrue();
     }
 
     [TestCase]

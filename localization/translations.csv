@@ -107,9 +107,10 @@ CLAUDE_RECENT_REMOVE_OPEN,"Es la carpeta abierta: abre otra para poder quitarla 
 CLAUDE_NO_RECENT,Aún no hay proyectos locales recientes.,No recent local projects yet.,Aucun projet local récent pour l'instant.
 STATUS_THEME,Tema,Theme,Thème
 STATUS_LANGUAGE,Idioma,Language,Langue
-THEME_LIGHT,Claro,Light,Clair
+THEME_LIGHT,Claro (Aero),Light (Aero),Clair (Aero)
 THEME_DARK,Oscuro,Dark,Sombre
 THEME_NIGHT,Noche OLED,OLED night,Nuit OLED
+THEME_XP,Windows XP,Windows XP,Windows XP
 GITHUB_TITLE,Conectar GitHub,Connect GitHub,Connecter GitHub
 GITHUB_CLOSE,Cerrar,Close,Fermer
 GITHUB_NO_TOKEN,Sin conectar: pega un token de GitHub (permisos Contents y Pull requests de lectura y escritura).,Not connected: paste a GitHub token (Contents and Pull requests read & write).,Non connecté : collez un jeton GitHub (Contents et Pull requests en lecture et écriture).
@@ -193,3 +194,17 @@ API_COST_LINE,API · {0} · entrada {1} tokens ({2} de caché) · salida {3} · 
 API_COST_UNKNOWN,precio desconocido,unknown price,prix inconnu
 API_CANCELLED,Envío por API cancelado.,API send cancelled.,Envoi via l'API annulé.
 API_ERROR_INSECUREENDPOINT,base_url debe ser HTTPS; la clave no se ha enviado:,base_url must be HTTPS; the key was not sent:,base_url doit être en HTTPS ; la clé n'a pas été envoyée :
+MSG_BUSY_WAIT,"Espera a que termine la operación en curso (compilación, parche o respuesta de la API).","Wait for the current operation to finish (build, patch or API reply).","Attendez la fin de l'opération en cours (compilation, patch ou réponse de l'API)."
+FILES_REFRESH,Actualizar,Refresh,Actualiser
+FILES_REFRESH_TIP,"Vuelve a leer la carpeta del proyecto (archivos nuevos, borrados o cambiados fuera de la app)","Re-reads the project folder (files added, deleted or changed outside the app)","Relit le dossier du projet (fichiers ajoutés, supprimés ou modifiés hors de l'application)"
+FILES_FILTER,Filtrar por nombre o ruta…,Filter by name or path…,Filtrer par nom ou chemin…
+FILES_CLEAR_SELECTION,Desmarcar todo,Uncheck all,Tout décocher
+FILES_CLEAR_SELECTION_TIP,Quita la marca de todos los archivos (las carpetas del mapa no cambian),Unchecks every file (map folders are left as they are),Décoche tous les fichiers (les dossiers de la carte ne changent pas)
+CHAT_EMPTY_HINT,"1. Conecta la carpeta del proyecto y marca los archivos que vas a tocar.
+2. Escribe tu petición abajo y pulsa «Copiar paquete» (Ctrl+Intro); pégalo en Claude.
+3. Copia la respuesta de Claude y pulsa «Pegar respuesta y parchear» (Ctrl+Mayús+V).","1. Connect the project folder and check the files you are going to change.
+2. Type your request below and press ""Copy package"" (Ctrl+Enter); paste it into Claude.
+3. Copy Claude's reply and press ""Paste reply and patch"" (Ctrl+Shift+V).","1. Connectez le dossier du projet et cochez les fichiers à modifier.
+2. Écrivez votre demande ci-dessous et appuyez sur « Copier le paquet » (Ctrl+Entrée) ; collez-le dans Claude.
+3. Copiez la réponse de Claude et appuyez sur « Coller la réponse et patcher » (Ctrl+Maj+V)."
+CHAT_WINDOW_TITLE,Conversación,Conversation,Conversation

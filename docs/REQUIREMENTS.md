@@ -40,7 +40,7 @@ Prioridades: **M** = obligatorio, **S** = conveniente.
 | RF-18 | Pestaña **Claude**: plan configurado, nota de sesión, botones a claude.ai y Ajustes/uso, lista de Proyectos de claude.ai vinculables a carpetas y proyectos locales recientes. | S |
 | RF-19 | **Conectar GitHub**: guardar PAT cifrado, detectar repositorio y rama, listar cambios con higiene `.uid`, crear rama, commit, push y abrir Pull Request (opcionalmente borrador). | M |
 | RF-20 | Excluir `.uid` huérfanos y desmarcar por defecto los archivos no relevantes antes del commit. | M |
-| RF-21 | Tres temas intercambiables en caliente: Claro (`#F4F7FA`/`#FFFFFF`/`#1E293B`), Oscuro (`#16181D`/`#1E222A`, cian) y Noche OLED (`#000000`/`#1A1A1A`, ámbar). | M |
+| RF-21 | Cuatro temas intercambiables en caliente: Claro Aero (`#F4F7FA`/`#FFFFFF`/`#1E293B`), Oscuro (`#16181D`/`#1E222A`, cian), Noche OLED (`#000000`/`#1A1A1A`, ámbar) y Windows XP, estilo Luna de MSN Messenger 7 (`#D6DFF7`/`#FFFFFF`, bordes `#7F9DB9`, esquinas de 3 px). | M |
 | RF-22 | Tres idiomas en caliente (es_ES, en, fr) desde `localization/translations.csv`. | M |
 | RF-23 | Restaurar al iniciar: último proyecto, archivos marcados, carpetas del mapa, contacto activo, tema, idioma, estado y opciones. | M |
 | RF-24 | Registro de auditoría local de parches, compilaciones, Git, GitHub, contexto y eventos de seguridad. | M |
@@ -121,4 +121,4 @@ Prioridades: **M** = obligatorio, **S** = conveniente.
 | RNF-15 | `LocalSecretStore`, `AnthropicApiBridge.IsAllowedBaseUrl` | `AnthropicApiBridgeTests` |
 | RNF-13 | `.gitignore` | [SECURITY_AUDIT.md](SECURITY_AUDIT.md) §5 |
 | RNF-20 | `ClaudeLiveMessenger.csproj` | Compilación limpia (0 avisos) |
-| RNF-23 | `tests/` | 180 casos xUnit + 6 GdUnit4 |
+| RNF-23 | `tests/` | 207 casos xUnit + 12 GdUnit4 |

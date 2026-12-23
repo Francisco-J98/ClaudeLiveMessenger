@@ -16,11 +16,18 @@ public partial class ContactListView : VBoxContainer
     private Label _userName = null!;
     private OptionButton _status = null!;
     private Label _personalMessage = null!;
-    private Label _groupTitle = null!;
+    private Button _groupTitle = null!;
+    private bool _groupCollapsed;
     private VBoxContainer _list = null!;
     private string? _activeId;
     private string _userStatus = "online";
     private int _contactCount;
+
+    /// <summary>
+    /// Cabecera con tu avatar, estado y mensaje personal. La ventana principal la coloca encima de las pestañas
+    /// para que siga a la vista en todas ellas.
+    /// </summary>
+    public Control Header { get; private set; } = null!;
 
     public event Action<string>? ContactSelected;
 
@@ -32,6 +39,7 @@ public partial class ContactListView : VBoxContainer
 
         var header = new PanelContainer { ThemeTypeVariation = WlmThemeFactory.Header };
         AddChild(header);
+        Header = header;
 
         var headerRow = new HBoxContainer();
         headerRow.AddThemeConstantOverride("separation", 10);
@@ -68,7 +76,21 @@ public partial class ContactListView : VBoxContainer
         };
         identity.AddChild(_personalMessage);
 
-        _groupTitle = new Label { Text = "CONTACTS_GROUP_AI", ThemeTypeVariation = WlmThemeFactory.MutedLabel };
+        // Grupo plegable, como los grupos de contactos de Messenger.
+        _groupTitle = new Button
+        {
+            Text = "CONTACTS_GROUP_AI",
+            Flat = true,
+            Alignment = HorizontalAlignment.Left,
+            CustomMinimumSize = new Vector2(0, WlmThemeFactory.MinTouchSize),
+            FocusMode = FocusModeEnum.None,
+        };
+        _groupTitle.Pressed += () =>
+        {
+            _groupCollapsed = !_groupCollapsed;
+            _list.Visible = !_groupCollapsed;
+            UpdateGroupTitle();
+        };
         AddChild(_groupTitle);
 
         var scroll = new ScrollContainer
@@ -168,7 +190,7 @@ public partial class ContactListView : VBoxContainer
     private void UpdateGroupTitle()
     {
         _groupTitle.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
-        _groupTitle.Text = TranslationServer.Translate("CONTACTS_GROUP_AI") + $" ({_contactCount})";
+        _groupTitle.Text = (_groupCollapsed ? "▸ " : "▾ ") + TranslationServer.Translate("CONTACTS_GROUP_AI") + $" ({_contactCount})";
     }
 
     public void SetUserName(string name)

@@ -43,6 +43,9 @@ public sealed class ProcessTreeManager : IDisposable
     /// <summary>Ejecutables permitidos por defecto.</summary>
     public static readonly IReadOnlyList<string> DefaultAllowedExecutables = ["git", "dotnet"];
 
+    /// <summary>Tiempo máximo de espera a que se cierren stdout/stderr una vez terminado el proceso.</summary>
+    private static readonly TimeSpan DrainGracePeriod = TimeSpan.FromSeconds(3);
+
     private readonly Lock _gate = new();
     private readonly HashSet<Process> _running = [];
     private readonly HashSet<string> _allowed;
@@ -153,14 +156,23 @@ public sealed class ProcessTreeManager : IDisposable
         long started = Stopwatch.GetTimestamp();
 
         process.Start();
-        process.StandardInput.Close();
         Track(process, add: true);
+        try
+        {
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // El proceso terminó antes de que se cerrara su entrada: no hay nada que cerrar.
+        }
 
         using var timeoutCts = new CancellationTokenSource(request.Timeout);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
-        Task<(string Text, bool Truncated)> stdoutTask = ReadBoundedAsync(process.StandardOutput, request.MaxCapturedChars);
-        Task<(string Text, bool Truncated)> stderrTask = ReadBoundedAsync(process.StandardError, request.MaxCapturedChars);
+        var stdout = new BoundedCapture(request.MaxCapturedChars);
+        var stderr = new BoundedCapture(request.MaxCapturedChars);
+        Task stdoutTask = stdout.PumpAsync(process.StandardOutput);
+        Task stderrTask = stderr.PumpAsync(process.StandardError);
 
         bool timedOut = false;
         bool canceled = false;
@@ -180,13 +192,29 @@ public sealed class ProcessTreeManager : IDisposable
             Track(process, add: false);
         }
 
-        (string stdout, bool outTruncated) = await stdoutTask.ConfigureAwait(false);
-        (string stderr, bool errTruncated) = await stderrTask.ConfigureAwait(false);
+        // El proceso ya terminó, pero un nieto que siga vivo (nodos de MSBuild, servidor del compilador, un
+        // credential helper de git) puede mantener abierta la tubería heredada: sin este límite, la lectura
+        // no acabaría nunca y la interfaz se quedaría en "Compilando…" para siempre.
+        Task drained = Task.WhenAll(stdoutTask, stderrTask);
+        bool complete = await Task.WhenAny(drained, Task.Delay(DrainGracePeriod, CancellationToken.None)).ConfigureAwait(false) == drained;
+        if (!complete)
+        {
+            // Las lecturas pendientes terminan (con error) al liberar el proceso; se observan para que no
+            // queden excepciones sin recoger.
+            _ = drained.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+        }
+        else if (drained.IsFaulted)
+        {
+            _ = drained.Exception;
+        }
+
+        (string outText, bool outTruncated) = stdout.Snapshot();
+        (string errText, bool errTruncated) = stderr.Snapshot();
 
         return new ProcessResult(
             process.ExitCode,
-            stdout,
-            stderr,
+            outText,
+            errText,
             Stopwatch.GetElapsedTime(started),
             timedOut,
             canceled,
@@ -276,34 +304,55 @@ public sealed class ProcessTreeManager : IDisposable
         }
     }
 
-    private static async Task<(string Text, bool Truncated)> ReadBoundedAsync(StreamReader reader, int maxChars)
+    /// <summary>
+    /// Captura acotada de un flujo de salida. Sigue drenando al superar el máximo (para que el proceso no se bloquee
+    /// con la tubería llena) y permite tomar lo leído hasta el momento aunque la lectura no haya terminado.
+    /// </summary>
+    private sealed class BoundedCapture(int maxChars)
     {
-        var builder = new StringBuilder();
-        char[] buffer = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
-        bool truncated = false;
-        try
-        {
-            int read;
-            while ((read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
-            {
-                int room = maxChars - builder.Length;
-                if (room > 0)
-                {
-                    builder.Append(buffer, 0, Math.Min(room, read));
-                }
+        private readonly Lock _gate = new();
+        private readonly StringBuilder _builder = new();
+        private bool _truncated;
 
-                if (read > room)
+        public async Task PumpAsync(StreamReader reader)
+        {
+            char[] buffer = System.Buffers.ArrayPool<char>.Shared.Rent(4096);
+            try
+            {
+                int read;
+                while ((read = await reader.ReadAsync(buffer.AsMemory()).ConfigureAwait(false)) > 0)
                 {
-                    // Se sigue drenando el flujo para que el proceso no se bloquee con la tubería llena.
-                    truncated = true;
+                    lock (_gate)
+                    {
+                        int room = maxChars - _builder.Length;
+                        if (room > 0)
+                        {
+                            _builder.Append(buffer, 0, Math.Min(room, read));
+                        }
+
+                        if (read > room)
+                        {
+                            _truncated = true;
+                        }
+                    }
                 }
             }
-        }
-        finally
-        {
-            System.Buffers.ArrayPool<char>.Shared.Return(buffer);
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+            {
+                // La tubería se cerró mientras se leía: se conserva lo capturado.
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<char>.Shared.Return(buffer);
+            }
         }
 
-        return (builder.ToString(), truncated);
+        public (string Text, bool Truncated) Snapshot()
+        {
+            lock (_gate)
+            {
+                return (_builder.ToString(), _truncated);
+            }
+        }
     }
 }

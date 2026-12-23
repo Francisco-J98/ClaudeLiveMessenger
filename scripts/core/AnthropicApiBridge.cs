@@ -141,7 +141,13 @@ public sealed class AnthropicApiBridge : IDisposable
         _apiKeyProvider = apiKeyProvider;
         if (httpClient is null)
         {
-            _http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+            // HttpClient corta por defecto a los 100 s, y una respuesta larga sin streaming tarda más: la petición
+            // fallaría como "error de red" aunque Anthropic la complete (y la cobre). El límite real es
+            // TimeoutSeconds, aplicado en SendAsync.
+            _http = new HttpClient(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+            {
+                Timeout = Timeout.InfiniteTimeSpan,
+            };
             _ownsHttp = true;
         }
         else
@@ -225,18 +231,23 @@ public sealed class AnthropicApiBridge : IDisposable
         }
 
         MessageCreateParams request = BuildRequest(conversation, turnText);
+        TimeSpan timeout = TimeSpan.FromSeconds(Math.Max(30, _settings.TimeoutSeconds));
         var client = new AnthropicClient
         {
             ApiKey = key.Trim(),
             BaseUrl = _settings.BaseUrl.TrimEnd('/'),
             HttpClient = _http,
-            Timeout = TimeSpan.FromSeconds(Math.Max(30, _settings.TimeoutSeconds)),
+            Timeout = timeout,
         };
+
+        // Límite total propio (además del del SDK): pase lo que pase, la espera termina.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(timeout + TimeSpan.FromSeconds(5));
 
         BetaMessage response;
         try
         {
-            response = await client.Beta.Messages.Create(request, cancellationToken).ConfigureAwait(false);
+            response = await client.Beta.Messages.Create(request, deadline.Token).ConfigureAwait(false);
         }
         catch (AnthropicUnauthorizedException ex)
         {
@@ -266,9 +277,13 @@ public sealed class AnthropicApiBridge : IDisposable
         {
             return Failure(conversation, ApiErrorKind.Network, ex);
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             return Failure(conversation, ApiErrorKind.Network, ex); // tiempo de espera agotado
+        }
+        catch (IOException ex)
+        {
+            return Failure(conversation, ApiErrorKind.Network, ex); // conexión cortada a mitad de respuesta
         }
         catch (AnthropicException ex)
         {

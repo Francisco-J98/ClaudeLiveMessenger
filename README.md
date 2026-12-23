@@ -8,7 +8,9 @@ aparte) trae las respuestas directas al chat.
 
 > Documentación en inglés y francés: [USER_MANUAL_EN](docs/USER_MANUAL_EN.md) · [USER_MANUAL_FR](docs/USER_MANUAL_FR.md).
 
-![Lista de contactos y chat](docs/screenshots/01-contactos.png)
+| Lista de contactos | Ventana de conversación |
+|---|---|
+| ![Lista de contactos](docs/screenshots/12-lista-contactos-msn.png) | ![Ventana de conversación](docs/screenshots/13-ventana-conversacion.png) |
 
 ## Resumen ejecutivo
 
@@ -91,7 +93,7 @@ Lo explica paso a paso el [manual de usuario](docs/USER_MANUAL_ES.md).
 ## Pruebas
 
 ```bash
-# Lógica pura (xUnit v3): 180 casos, incluidas mediciones de asignaciones con GC.GetAllocatedBytesForCurrentThread()
+# Lógica pura (xUnit v3): 207 casos, incluidas mediciones de asignaciones con GC.GetAllocatedBytesForCurrentThread()
 dotnet run --project tests/ClaudeLiveMessenger.Tests
 
 # Motor (GdUnit4): temas, idiomas y escenas. GODOT_BIN = ruta del ejecutable de Godot 4.8 .NET

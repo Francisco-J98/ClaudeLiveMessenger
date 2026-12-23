@@ -30,6 +30,7 @@ public static class WlmThemeFactory
 
     public static Theme Build(WlmPalette p)
     {
+        s_maxRadius = p.MaxCornerRadius;
         var theme = new Theme { DefaultFontSize = 15 };
 
         // Colores sueltos.
@@ -205,6 +206,9 @@ public static class WlmThemeFactory
 
     private const int WindowTitleHeight = 32;
 
+    /// <summary>Tope de radio del tema que se está construyendo (los temas se construyen en el hilo principal).</summary>
+    private static int s_maxRadius = int.MaxValue;
+
     private static StyleBoxFlat Box(Color background, Color border, int borderWidth, int radius, int margin)
     {
         var box = new StyleBoxFlat
@@ -214,7 +218,7 @@ public static class WlmThemeFactory
             AntiAliasing = true,
         };
         box.SetBorderWidthAll(borderWidth);
-        box.SetCornerRadiusAll(radius);
+        box.SetCornerRadiusAll(Math.Min(radius, s_maxRadius));
         box.SetContentMarginAll(margin);
         return box;
     }

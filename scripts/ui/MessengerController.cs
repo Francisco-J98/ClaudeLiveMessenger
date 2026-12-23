@@ -44,6 +44,7 @@ public partial class MessengerController : Control
     private CancellationTokenSource? _apiCts;
 
     private Control _content = null!;
+    private Window _chatWindow = null!;
     private ContactListView _contactList = null!;
     private ChatWindowView _chat = null!;
     private FileTreeSelector _fileTree = null!;
@@ -60,8 +61,23 @@ public partial class MessengerController : Control
     private Label _mapStatus = null!;
     private CheckButton _mapMode = null!;
     private Button _buildButton = null!;
+    private Button _refreshButton = null!;
+    private Godot.Timer? _saveTimer;
+    private StyleBoxFlat? _lightBox;
     private int _measureVersion;
+    private int _openVersion;
+    private int _mapStatusVersion;
+    private bool _packing;
+
+    /// <summary>Hay un parche aplicándose o un <c>dotnet build</c> en marcha: no se lanza otro a la vez.</summary>
+    private bool _buildOrPatchBusy;
     private DiffCardController? _lastCard;
+
+    /// <summary>
+    /// Mientras se espera a la API o se aplica un parche no se cambia de conversación ni de proyecto: la respuesta
+    /// o el resultado acabarían en el chat equivocado.
+    /// </summary>
+    private bool IsConversationLocked => _apiCts is not null || _buildOrPatchBusy;
 
     /// <summary>El historial es por contacto y proyecto: cada proyecto tiene su propia conversación.</summary>
     private string HistoryKey
@@ -91,7 +107,7 @@ public partial class MessengerController : Control
 
     public override void _Ready()
     {
-        GetWindow().MinSize = new Vector2I(960, 640);
+        GetWindow().MinSize = new Vector2I(360, 560);
         InitializeServices();
         LocalizationManager.Apply(_state.Locale);
         Dictionary<string, string> args = ParseUserArgs();
@@ -145,16 +161,20 @@ public partial class MessengerController : Control
         _processes = new ProcessTreeManager();
         _stateManager = new WorkspaceStateManager(GodotPaths.UserFile(WorkspaceStateManager.FileName));
         _state = _stateManager.Load();
-        _history = new ChatHistoryStore(Path.Combine(userDir, "history"));
+        _history = new ChatHistoryStore(Path.Combine(userDir, "history"), writeDelay: TimeSpan.FromMilliseconds(400));
         _indexer = new ProjectIndexer(_settings.Packer);
         _packer = new ContextPackerZeroAlloc(_settings.Packer);
         _patcher = new AtomicDiffPatcher(_audit);
         _buildRunner = new DotnetBuildRunner(_processes, _settings.Build);
         _secrets = new LocalSecretStore(userDir);
         _git = new GitWorkflowService(_processes, _settings.Git, _audit);
-        _api = new AnthropicApiBridge(_settings.AnthropicApi, () => _secrets.TryGet(SecretKeys.AnthropicApiKey, out string key) ? key : null);
-        _github = new GitHubBridgeClient(_settings.GitHub, () => _secrets.TryGet(SecretKeys.GitHubToken, out string token) ? token : null);
+        _api = new AnthropicApiBridge(_settings.AnthropicApi, () => _secrets.TryGetOrDefault(SecretKeys.AnthropicApiKey, out string key) ? key : null);
+        _github = new GitHubBridgeClient(_settings.GitHub, () => _secrets.TryGetOrDefault(SecretKeys.GitHubToken, out string token) ? token : null);
         _audit?.Info(AuditCategory.App, "start", userDir, settings.UsedFallback ? "defaults" : "ok");
+
+        // Copias .bak de sesiones anteriores: su "Deshacer" ya no existe y antes se acumulaban sin límite.
+        AtomicDiffPatcher patcher = _patcher;
+        _ = Task.Run(() => patcher.PurgeStaleBackups(AtomicDiffPatcher.DefaultBackupRetention));
     }
 
     private void BuildLayout()
@@ -163,46 +183,63 @@ public partial class MessengerController : Control
         background.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(background);
 
-        // Contenedor que sacude el Zumbido.
-        _content = new Control();
-        _content.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        AddChild(_content);
-
-        var margin = new MarginContainer();
-        margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
-        foreach (string side in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" })
-        {
-            margin.AddThemeConstantOverride(side, 10);
-        }
-
-        _content.AddChild(margin);
-
+        // Ventana principal: la lista de contactos de Messenger (estrecha y alta). La cabecera con tu avatar, tu
+        // estado y el mensaje personal queda siempre a la vista, encima de las pestañas.
         var root = new VBoxContainer();
         root.AddThemeConstantOverride("separation", 8);
-        margin.AddChild(root);
-
-        root.AddChild(BuildToolbar());
-
-        var split = new HSplitContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
-        root.AddChild(split);
-
-        var tabs = new TabContainer { CustomMinimumSize = new Vector2(330, 0) };
-        split.AddChild(tabs);
+        AddChild(Padded(root));
 
         _contactList = GD.Load<PackedScene>(ContactListScene).Instantiate<ContactListView>();
         _contactList.Name = "TAB_CONTACTS";
-        tabs.AddChild(_contactList);
+
+        var tabs = new TabContainer { SizeFlagsVertical = SizeFlags.ExpandFill };
+        root.AddChild(tabs);
+        tabs.AddChild(_contactList); // ya en el árbol: su _Ready ha creado la cabecera
+        Control header = _contactList.Header;
+        header.Reparent(root);
+        root.MoveChild(header, 0);
+        Control mainToolbar = BuildMainToolbar();
+        root.AddChild(mainToolbar);
+        root.MoveChild(mainToolbar, 1);
 
         tabs.AddChild(BuildFilesTab());
 
         _claudeAccount = new ClaudeAccountView { Name = "TAB_CLAUDE" };
         tabs.AddChild(_claudeAccount);
 
-        _chat = GD.Load<PackedScene>(ChatWindowScene).Instantiate<ChatWindowView>();
-        _chat.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        split.AddChild(_chat);
+        root.AddChild(BuildOptionsBar());
 
-        root.AddChild(BuildStatusBar());
+        // Ventana de conversación: se abre al pulsar un contacto o cuando llega un mensaje, como en Messenger.
+        _chatWindow = new Window
+        {
+            Title = "Claude Live Messenger",
+            Size = new Vector2I(880, 700),
+            MinSize = new Vector2I(620, 480),
+            Visible = false,
+        };
+        _chatWindow.CloseRequested += _chatWindow.Hide;
+        AddChild(_chatWindow);
+
+        var chatBackground = new Panel { ThemeTypeVariation = WlmThemeFactory.Background };
+        chatBackground.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _chatWindow.AddChild(chatBackground);
+
+        // Contenedor que sacude el Zumbido cuando no se puede mover la ventana del sistema.
+        _content = new Control();
+        _content.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        _chatWindow.AddChild(_content);
+
+        var chatRoot = new VBoxContainer();
+        chatRoot.AddThemeConstantOverride("separation", 8);
+        _content.AddChild(Padded(chatRoot));
+
+        chatRoot.AddChild(BuildToolbar());
+
+        _chat = GD.Load<PackedScene>(ChatWindowScene).Instantiate<ChatWindowView>();
+        _chat.SizeFlagsVertical = SizeFlags.ExpandFill;
+        chatRoot.AddChild(_chat);
+
+        chatRoot.AddChild(BuildStatusBar());
 
         _nudge = new NudgeAnimator { PlaySound = _settings.Nudge.PlaySound };
         AddChild(_nudge);
@@ -214,7 +251,7 @@ public partial class MessengerController : Control
             UseNativeDialog = true,
             Title = "DIALOG_OPEN_FOLDER",
         };
-        _folderDialog.DirSelected += dir => _ = OpenProjectAsync(dir);
+        _folderDialog.DirSelected += dir => Run(OpenProjectAsync(dir));
         AddChild(_folderDialog);
 
         _gitHubDialog = new GitHubDialog();
@@ -224,12 +261,18 @@ public partial class MessengerController : Control
         AddChild(_gitHubDialog);
 
         _measureTimer = new Godot.Timer { OneShot = true, WaitTime = 0.35 };
-        _measureTimer.Timeout += () => _ = MeasureAsync();
+        _measureTimer.Timeout += () => Run(MeasureAsync());
         AddChild(_measureTimer);
+
+        // Guardado del estado agrupado: marcar veinte archivos seguidos ya no son veinte escrituras a disco.
+        _saveTimer = new Godot.Timer { OneShot = true, WaitTime = 0.4 };
+        _saveTimer.Timeout += SaveStateNow;
+        AddChild(_saveTimer);
 
         _contactList.ContactSelected += OnContactSelected;
         _contactList.UserStatusChanged += OnUserStatusChanged;
-        _chat.CopyPackageRequested += text => _ = CopyPackageAsync(text);
+        _chat.CopyPackageRequested += text => Run(CopyPackageAsync(text));
+        _chat.RequestTextChanged += ScheduleMeasure;
         _chat.NudgeRequested += OnNudgeRequested;
         _chat.ApiSendRequested += OnApiSendRequested;
         _chat.ApiCancelRequested += () => _apiCts?.Cancel();
@@ -239,7 +282,7 @@ public partial class MessengerController : Control
         _claudeAccount.ApiWarningToggled += alwaysWarn =>
         {
             _settings.AnthropicApi.CostWarningDismissed = !alwaysWarn;
-            MessengerConfigProvider.SaveSettings(_settings);
+            SaveSettings();
         };
         _fileTree.SelectionChanged += OnSelectionChanged;
         _claudeAccount.OpenClaudeRequested += OpenClaudeWeb;
@@ -247,29 +290,104 @@ public partial class MessengerController : Control
         _claudeAccount.OpenUrlRequested += OpenClaudeUrl;
         _claudeAccount.AddProjectRequested += OnAddClaudeProject;
         _claudeAccount.RemoveProjectRequested += OnRemoveClaudeProject;
-        _claudeAccount.OpenLocalProjectRequested += path => _ = OpenProjectAsync(path);
+        _claudeAccount.OpenLocalProjectRequested += path => Run(OpenProjectAsync(path));
         _claudeAccount.RemoveRecentRequested += OnRemoveRecentProject;
         _claudeAccount.AutoOpenBrowserChanged += value =>
         {
             _settings.AutoOpenBrowser = value;
-            MessengerConfigProvider.SaveSettings(_settings);
+            SaveSettings();
         };
     }
 
+    private static MarginContainer Padded(Control child)
+    {
+        var margin = new MarginContainer();
+        margin.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        foreach (string side in new[] { "margin_left", "margin_right", "margin_top", "margin_bottom" })
+        {
+            margin.AddThemeConstantOverride(side, 10);
+        }
+
+        margin.AddChild(child);
+        return margin;
+    }
+
+    /// <summary>Acciones de la ventana de contactos: conectar una carpeta y GitHub.</summary>
+    private Control BuildMainToolbar()
+    {
+        var bar = new HFlowContainer();
+        bar.AddThemeConstantOverride("h_separation", 6);
+        bar.AddThemeConstantOverride("v_separation", 6);
+        bar.AddChild(ToolbarButton("TOOLBAR_CONNECT_LOCAL", "TOOLBAR_CONNECT_LOCAL_TIP", ShowFolderDialog, KeyShortcut(Key.O)));
+        bar.AddChild(ToolbarButton("TOOLBAR_GITHUB", "TOOLBAR_GITHUB_TIP", OpenGitHubDialog, KeyShortcut(Key.G)));
+        return bar;
+    }
+
+    /// <summary>
+    /// Abre la ventana de conversación junto a la lista de contactos. Con <paramref name="focus"/> la trae al frente
+    /// (clic en un contacto); sin él solo la muestra si estaba cerrada (ha llegado un mensaje).
+    /// </summary>
+    private void ShowConversation(bool focus)
+    {
+        if (_shutdown)
+        {
+            return;
+        }
+
+        if (!_chatWindow.Visible)
+        {
+            Window main = GetWindow();
+            if (!_chatWindow.IsEmbedded())
+            {
+                _chatWindow.Position = main.Position + new Vector2I(main.Size.X + 16, 0);
+            }
+
+            _chatWindow.Show();
+            if (focus)
+            {
+                _chat.FocusRequest();
+            }
+        }
+        else if (focus)
+        {
+            _chatWindow.GrabFocus();
+            _chat.FocusRequest();
+        }
+    }
+
+    private void UpdateConversationTitle() =>
+        _chatWindow.Title = TranslationServer.Translate(ContactText.NameSource(ActiveContact)) + " - " + TranslationServer.Translate("CHAT_WINDOW_TITLE");
+
+    /// <summary>Acciones de la ventana de conversación.</summary>
     private Control BuildToolbar()
     {
         var bar = new HFlowContainer();
         bar.AddThemeConstantOverride("h_separation", 6);
         bar.AddThemeConstantOverride("v_separation", 6);
 
-        bar.AddChild(ToolbarButton("TOOLBAR_CONNECT_LOCAL", "TOOLBAR_CONNECT_LOCAL_TIP", () => _folderDialog.PopupCentered(new Vector2I(900, 600))));
-        bar.AddChild(ToolbarButton("TOOLBAR_GITHUB", "TOOLBAR_GITHUB_TIP", OpenGitHubDialog));
-        bar.AddChild(ToolbarButton("TOOLBAR_COPY_PACKAGE", "TOOLBAR_COPY_PACKAGE_TIP", () => _ = CopyPackageAsync(_chat.RequestText)));
-        bar.AddChild(ToolbarButton("TOOLBAR_PASTE_PATCH", "TOOLBAR_PASTE_PATCH_TIP", () => _ = PasteResponseAsync()));
-        _buildButton = ToolbarButton("TOOLBAR_BUILD", "TOOLBAR_BUILD_TIP", () => _ = BuildProjectAsync());
+        bar.AddChild(ToolbarButton("TOOLBAR_COPY_PACKAGE", "TOOLBAR_COPY_PACKAGE_TIP", () => Run(CopyPackageAsync(_chat.RequestText)), KeyShortcut(Key.C, shift: true)));
+        bar.AddChild(ToolbarButton("TOOLBAR_PASTE_PATCH", "TOOLBAR_PASTE_PATCH_TIP", () => Run(PasteResponseAsync()), KeyShortcut(Key.V, shift: true)));
+        _buildButton = ToolbarButton("TOOLBAR_BUILD", "TOOLBAR_BUILD_TIP", () => Run(BuildProjectAsync()), KeyShortcut(Key.B));
         bar.AddChild(_buildButton);
         bar.AddChild(ToolbarButton("TOOLBAR_RESET_CHAT", "TOOLBAR_RESET_CHAT_TIP", ShowResetDialog));
         return bar;
+    }
+
+    private void ShowFolderDialog() => _folderDialog.PopupCentered(new Vector2I(900, 600));
+
+    /// <summary>
+    /// Atajo Ctrl+tecla (Cmd en macOS). Godot lo muestra en el tooltip del botón y lo atiende aunque el foco esté en
+    /// la caja de petición.
+    /// </summary>
+    private static Shortcut KeyShortcut(Key key, bool shift = false, bool control = true)
+    {
+        var input = new InputEventKey { Keycode = key, ShiftPressed = shift };
+        if (control)
+        {
+            input.CommandOrControlAutoremap = true;
+        }
+
+        return new Shortcut { Events = [input] };
     }
 
     private Control BuildFilesTab()
@@ -280,8 +398,10 @@ public partial class MessengerController : Control
         var actions = new HFlowContainer();
         actions.AddThemeConstantOverride("h_separation", 6);
         actions.AddThemeConstantOverride("v_separation", 6);
-        actions.AddChild(ToolbarButton("FILES_OPEN_FOLDER", "TOOLBAR_CONNECT_LOCAL_TIP", () => _folderDialog.PopupCentered(new Vector2I(900, 600))));
-        actions.AddChild(ToolbarButton("FILES_EXPORT_MAP", "FILES_EXPORT_MAP_TIP", () => _ = ExportMapAsync()));
+        actions.AddChild(ToolbarButton("FILES_OPEN_FOLDER", "TOOLBAR_CONNECT_LOCAL_TIP", ShowFolderDialog));
+        _refreshButton = ToolbarButton("FILES_REFRESH", "FILES_REFRESH_TIP", () => Run(RefreshIndexAsync(announce: true)), KeyShortcut(Key.F5, control: false));
+        actions.AddChild(_refreshButton);
+        actions.AddChild(ToolbarButton("FILES_EXPORT_MAP", "FILES_EXPORT_MAP_TIP", () => Run(ExportMapAsync())));
         column.AddChild(actions);
 
         _mapMode = new CheckButton { Text = "FILES_USE_PROJECT_MAP", TooltipText = "FILES_USE_PROJECT_MAP_TIP", CustomMinimumSize = new Vector2(0, WlmThemeFactory.MinTouchSize) };
@@ -289,7 +409,7 @@ public partial class MessengerController : Control
         {
             _state.UseProjectKnowledgeMap = pressed;
             SaveState();
-            _ = UpdateMapStatusAsync();
+            Run(UpdateMapStatusAsync());
             ScheduleMeasure();
         };
         column.AddChild(_mapMode);
@@ -319,11 +439,22 @@ public partial class MessengerController : Control
 
         _busy = new Label { ThemeTypeVariation = WlmThemeFactory.MutedLabel, AutoTranslateMode = AutoTranslateModeEnum.Disabled };
         row.AddChild(_busy);
+        return bar;
+    }
 
-        _themeSelector = new OptionButton { TooltipText = "STATUS_THEME", CustomMinimumSize = new Vector2(150, 36) };
+    /// <summary>Pie de la ventana de contactos: tema e idioma.</summary>
+    private Control BuildOptionsBar()
+    {
+        var bar = new PanelContainer { ThemeTypeVariation = WlmThemeFactory.StatusBar };
+        var row = new HBoxContainer();
+        row.AddThemeConstantOverride("separation", 8);
+        bar.AddChild(row);
+
+        _themeSelector = new OptionButton { TooltipText = "STATUS_THEME", CustomMinimumSize = new Vector2(0, 36), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _themeSelector.AddItem("THEME_LIGHT");
         _themeSelector.AddItem("THEME_DARK");
         _themeSelector.AddItem("THEME_NIGHT");
+        _themeSelector.AddItem("THEME_XP");
         _themeSelector.ItemSelected += index =>
         {
             _state.Theme = ThemeManager.SupportedThemes[(int)index];
@@ -332,7 +463,7 @@ public partial class MessengerController : Control
         };
         row.AddChild(_themeSelector);
 
-        _localeSelector = new OptionButton { TooltipText = "STATUS_LANGUAGE", CustomMinimumSize = new Vector2(130, 36) };
+        _localeSelector = new OptionButton { TooltipText = "STATUS_LANGUAGE", CustomMinimumSize = new Vector2(0, 36), SizeFlagsHorizontal = SizeFlags.ExpandFill };
         _localeSelector.AddItem("Español");
         _localeSelector.AddItem("English");
         _localeSelector.AddItem("Français");
@@ -347,7 +478,7 @@ public partial class MessengerController : Control
         return bar;
     }
 
-    private static Button ToolbarButton(string key, string tooltipKey, Action onPressed)
+    private static Button ToolbarButton(string key, string tooltipKey, Action onPressed, Shortcut? shortcut = null)
     {
         var button = new Button
         {
@@ -356,8 +487,47 @@ public partial class MessengerController : Control
             ThemeTypeVariation = WlmThemeFactory.ToolbarButton,
             CustomMinimumSize = new Vector2(WlmThemeFactory.MinTouchSize, WlmThemeFactory.MinTouchSize),
         };
+        if (shortcut is not null)
+        {
+            button.Shortcut = shortcut;
+            button.ShortcutInTooltip = true;
+        }
+
         button.Pressed += onPressed;
         return button;
+    }
+
+    /// <summary>
+    /// Ejecuta una operación asíncrona lanzada desde un botón o un temporizador. Antes se descartaba la tarea
+    /// (<c>_ = …Async()</c>), así que cualquier excepción desaparecía sin dejar rastro y el botón "no hacía nada".
+    /// Ahora el error se muestra en el chat y queda en el registro de auditoría.
+    /// </summary>
+    private async void Run(Task task)
+    {
+        try
+        {
+            await task;
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelación pedida por el usuario o por el cierre de la app.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            ReportError(ex);
+        }
+    }
+
+    private void ReportError(Exception ex)
+    {
+        GD.PushError(ex.ToString());
+        if (_shutdown || !IsInstanceValid(this) || !IsInsideTree())
+        {
+            return;
+        }
+
+        _audit?.Error(AuditCategory.App, "unhandled", ex.GetType().Name, "failed", ex.Message);
+        AddSystem(LocalizationManager.Format("MSG_ERROR", ex.Message));
     }
 
     private void RestoreWorkspace(bool autoOpenLastProject)
@@ -369,6 +539,7 @@ public partial class MessengerController : Control
         _contactList.SetProjectPath(_state.LastProjectPath);
         _chat.SetUser(System.Environment.UserName, StatusColor(_state.UserStatus));
         _chat.SetContact(ActiveContact);
+        UpdateConversationTitle();
         _chat.ShowHistory(_history.Get(HistoryKey));
         _mapMode.SetPressedNoSignal(_state.UseProjectKnowledgeMap);
         _themeSelector.Select(Math.Max(0, IndexOf(ThemeManager.SupportedThemes, _state.Theme)));
@@ -380,11 +551,11 @@ public partial class MessengerController : Control
 
         if (autoOpenLastProject && _state.LastProjectPath is not null && Directory.Exists(_state.LastProjectPath))
         {
-            _ = OpenProjectAsync(_state.LastProjectPath);
+            Run(OpenProjectAsync(_state.LastProjectPath));
         }
         else
         {
-            _ = UpdateMapStatusAsync();
+            Run(UpdateMapStatusAsync());
         }
     }
 
@@ -470,6 +641,12 @@ public partial class MessengerController : Control
         await ToSignal(GetTree().CreateTimer(2.0), SceneTreeTimer.SignalName.Timeout);
         Image image = GetViewport().GetTexture().GetImage();
         image.SavePng(screenshot);
+        if (_chatWindow.Visible)
+        {
+            // La conversación es otra ventana: su captura va a "<nombre>-chat.png".
+            _chatWindow.GetTexture().GetImage().SavePng(Path.ChangeExtension(screenshot, null) + "-chat.png");
+        }
+
         GetTree().Quit();
     }
 
@@ -483,10 +660,24 @@ public partial class MessengerController : Control
             return;
         }
 
+        if (IsConversationLocked)
+        {
+            AddSystem("MSG_BUSY_WAIT", persist: false, translate: true);
+            return;
+        }
+
+        // Si se abren dos carpetas seguidas, solo cuenta la última: la indexación lenta de la primera ya no
+        // puede terminar después y dejar su árbol y su historial sobre los de la segunda.
+        int version = ++_openVersion;
         SetBusy("BUSY_INDEXING");
         try
         {
             ProjectIndex index = await Task.Run(() => _indexer.Index(directory));
+            if (version != _openVersion || _shutdown)
+            {
+                return;
+            }
+
             _index = index;
             WorkspaceStateManager.TouchProject(_state, index.Root);
             WorkspaceStateManager.RetainIndexedSelections(_state, index);
@@ -494,6 +685,7 @@ public partial class MessengerController : Control
 
             _fileTree.ShowIndex(index, _state.CheckedFiles, _state.IncludedFolders);
             _contactList.SetProjectPath(index.Root);
+            _lastCard = null;
             _chat.ShowHistory(_history.Get(HistoryKey));
             RefreshClaudeAccount();
             AddSystem(LocalizationManager.Format("MSG_PROJECT_CONNECTED", index.Root, index.Entries.Count, index.SkippedFiles), persist: false);
@@ -507,7 +699,10 @@ public partial class MessengerController : Control
         }
         finally
         {
-            SetBusy(null);
+            if (version == _openVersion)
+            {
+                SetBusy(null);
+            }
         }
     }
 
@@ -517,14 +712,29 @@ public partial class MessengerController : Control
         _state.IncludedFolders = _fileTree.GetMapFolders();
         SaveState();
         ScheduleMeasure();
-        _ = UpdateMapStatusAsync();
+        Run(UpdateMapStatusAsync());
     }
 
     private void OnContactSelected(string id)
     {
+        ShowConversation(focus: true);
+        if (id == ActiveContact.Id)
+        {
+            return; // ya es el contacto activo: no se reconstruye el hilo (ni se pierden las tarjetas de parche)
+        }
+
+        if (IsConversationLocked)
+        {
+            _contactList.SetActive(ActiveContact.Id);
+            AddSystem("MSG_BUSY_WAIT", persist: false, translate: true);
+            return;
+        }
+
         _state.ActiveContactId = id;
         SaveState();
+        _lastCard = null;
         _chat.SetContact(ActiveContact);
+        UpdateConversationTitle();
         _chat.ShowHistory(_history.Get(HistoryKey));
         ScheduleMeasure();
     }
@@ -537,9 +747,11 @@ public partial class MessengerController : Control
     }
 
     private ContextPackRequest BuildRequest(string userRequest) =>
-        new(Path.GetFileName(_index!.Root), ActiveContact.SystemPrompt, _prompts.DiffProtocol, userRequest, _state.CheckedFiles)
+        // Copias: la petición se procesa en otro hilo mientras la interfaz puede seguir cambiando las listas
+        // (antes eso lanzaba "Collection was modified" en segundo plano y el semáforo dejaba de actualizarse).
+        new(Path.GetFileName(_index!.Root), ActiveContact.SystemPrompt, _prompts.DiffProtocol, userRequest, [.. _state.CheckedFiles])
         {
-            IncludedFolders = _state.IncludedFolders,
+            IncludedFolders = [.. _state.IncludedFolders],
             MapMode = _state.UseProjectKnowledgeMap ? SignatureMapMode.ProjectKnowledgeReference : SignatureMapMode.Inline,
             InheritedSummary = _state.InheritedSummary,
         };
@@ -588,9 +800,14 @@ public partial class MessengerController : Control
 
     private void SetLight(Color color)
     {
-        var box = new StyleBoxFlat { BgColor = color, AntiAliasing = true };
-        box.SetCornerRadiusAll(7);
-        _light.AddThemeStyleboxOverride("panel", box);
+        if (_lightBox is null)
+        {
+            _lightBox = new StyleBoxFlat { AntiAliasing = true };
+            _lightBox.SetCornerRadiusAll(7);
+            _light.AddThemeStyleboxOverride("panel", _lightBox);
+        }
+
+        _lightBox.BgColor = color;
     }
 
     // ───────────────────────────── Copiar paquete ─────────────────────────────
@@ -607,18 +824,26 @@ public partial class MessengerController : Control
         if (request.Length == 0)
         {
             AddSystem("MSG_WRITE_REQUEST", persist: false, translate: true);
+            _chat.FocusRequest();
             return;
         }
 
+        if (_packing)
+        {
+            return; // doble clic: un solo paquete, una sola pestaña del navegador
+        }
+
+        _packing = true;
         SetBusy("BUSY_PACKING");
         try
         {
             ProjectIndex index = _index;
+            string historyKey = HistoryKey;
             ContextPackRequest packRequest = BuildRequest(request);
             ContextPackResult result = await Task.Run(() => _packer.Pack(index, packRequest, _settings.TokenThresholds));
             DisplayServer.ClipboardSet(result.Text!);
 
-            AddEntry(ChatAuthor.User, ChatEntryKind.Text, request);
+            AddEntry(ChatAuthor.User, ChatEntryKind.Text, request, historyKey);
             Span<char> tokens = stackalloc char[FormatHelperZeroAlloc.MaxFormattedLength];
             FormatHelperZeroAlloc.TryFormatTokens(result.EstimatedTokens, tokens, out int written);
             string summary = LocalizationManager.Format(
@@ -631,14 +856,14 @@ public partial class MessengerController : Control
                 summary += "\n" + LocalizationManager.Format("MSG_PACKAGE_SKIPPED", string.Join(", ", result.Skipped.Select(s => s.RelativePath)));
             }
 
-            if (packRequest.InheritedSummary is not null)
+            if (packRequest.InheritedSummary is not null && _state.InheritedSummary == packRequest.InheritedSummary)
             {
                 // El resumen ya viaja en este paquete: no repetirlo en los siguientes.
                 _state.InheritedSummary = null;
                 SaveState();
             }
 
-            AddEntry(ChatAuthor.System, ChatEntryKind.Package, summary);
+            AddEntry(ChatAuthor.System, ChatEntryKind.Package, summary, historyKey);
             _audit?.Info(AuditCategory.Context, "copy-package", index.Root, "ok", $"{result.PackedChars} chars, {result.CheckedFilesIncluded} files");
             _chat.ClearRequest();
             ScheduleMeasure();
@@ -650,6 +875,7 @@ public partial class MessengerController : Control
         }
         finally
         {
+            _packing = false;
             SetBusy(null);
         }
     }
@@ -690,7 +916,8 @@ public partial class MessengerController : Control
 
     private async Task ProcessResponseAsync(string response)
     {
-        AddEntry(ChatAuthor.Contact, ChatEntryKind.Text, response);
+        string historyKey = HistoryKey;
+        AddEntry(ChatAuthor.Contact, ChatEntryKind.Text, response, historyKey);
         PatchParseResult parsed = PatchParser.Parse(response);
         if (parsed.IsEmpty)
         {
@@ -710,10 +937,15 @@ public partial class MessengerController : Control
 
         string root = _index.Root;
         PatchPlan plan = await Task.Run(() => _patcher.Prepare(root, parsed));
+        if (historyKey != HistoryKey || _shutdown)
+        {
+            return; // se cambió de conversación mientras se preparaba la vista previa: la respuesta queda en su historial
+        }
+
         DiffCardController card = GD.Load<PackedScene>(DiffCardScene).Instantiate<DiffCardController>();
         _chat.AddCard(card);
         card.ShowPlan(plan, parsed.Warnings, _state.BuildAfterPatch);
-        card.ApplyRequested += c => _ = ApplyPatchAsync(c);
+        card.ApplyRequested += c => Run(ApplyPatchAsync(c));
         card.UndoRequested += OnUndoPatch;
         card.DiscardRequested += OnDiscardPatch;
         _lastCard = card;
@@ -721,48 +953,90 @@ public partial class MessengerController : Control
 
     private async Task ApplyPatchAsync(DiffCardController card)
     {
-        if (card.Plan is null || _index is null)
+        if (!IsInstanceValid(card) || card.Plan is null || _index is null)
         {
             return;
         }
 
-        _state.BuildAfterPatch = card.BuildAfterApply;
-        SaveState();
-        card.SetState(DiffCardController.CardState.Applying, TranslationServer.Translate(card.BuildAfterApply ? "PATCH_APPLYING_BUILD" : "PATCH_APPLYING"));
-        SetBusy(card.BuildAfterApply ? "BUSY_BUILDING" : "BUSY_PATCHING");
+        if (_buildOrPatchBusy)
+        {
+            // Dos compilaciones a la vez sobre el mismo proyecto se pisan los archivos de obj/: una fallaría y el
+            // parche se revertiría sin motivo.
+            AddSystem("MSG_BUSY_WAIT", persist: false, translate: true);
+            return;
+        }
 
-        string root = _index.Root;
-        Func<CancellationToken, Task<BuildVerification>>? verify = card.BuildAfterApply ? ct => _buildRunner.BuildAsync(root, ct) : null;
+        PatchPlan plan = card.Plan;
+        bool build = card.BuildAfterApply;
+        string historyKey = HistoryKey;
+        string root = plan.Root;
+        _buildOrPatchBusy = true;
+        _buildButton.Disabled = true;
+        _state.BuildAfterPatch = build;
+        SaveState();
+        card.CanRetry = false;
+        card.SetState(DiffCardController.CardState.Applying, TranslationServer.Translate(build ? "PATCH_APPLYING_BUILD" : "PATCH_APPLYING"));
+        SetBusy(build ? "BUSY_BUILDING" : "BUSY_PATCHING");
+
+        Func<CancellationToken, Task<BuildVerification>>? verify = build ? ct => _buildRunner.BuildAsync(root, ct) : null;
         try
         {
-            PatchApplyResult result = await _patcher.ApplyAsync(card.Plan, verify);
+            // En un hilo de trabajo: comprobar, copiar y escribir los archivos ya no congela la ventana.
+            PatchApplyResult result = await Task.Run(() => _patcher.ApplyAsync(plan, verify));
+            bool cardAlive = IsInstanceValid(card) && !card.IsQueuedForDeletion();
             if (result.Success)
             {
-                card.Transaction = result.Transaction;
                 string message = result.Build is null
                     ? TranslationServer.Translate("PATCH_APPLIED")
                     : LocalizationManager.Format("PATCH_APPLIED_BUILT", FormatDuration(result.Build.Duration));
-                card.SetState(DiffCardController.CardState.Applied, message);
-                AddEntry(ChatAuthor.System, ChatEntryKind.Patch, message + " " + string.Join(", ", card.Plan.Previews.Select(p => p.RelativePath)));
+                if (cardAlive)
+                {
+                    card.Transaction = result.Transaction;
+                    card.SetState(DiffCardController.CardState.Applied, message);
+                }
+                else
+                {
+                    result.Transaction?.Dispose();
+                }
+
+                AddEntry(ChatAuthor.System, ChatEntryKind.Patch, message + " " + string.Join(", ", plan.Previews.Select(p => p.RelativePath)), historyKey);
             }
             else
             {
                 string detail = result.Build?.Summary is { Length: > 0 } summary ? "\n" + summary : string.Empty;
-                card.SetState(DiffCardController.CardState.Failed, result.Message + detail);
-                AddEntry(ChatAuthor.System, ChatEntryKind.Patch, result.Message + detail);
+                if (cardAlive)
+                {
+                    card.CanRetry = result.CanRetry;
+                    card.SetState(DiffCardController.CardState.Failed, result.Message + detail);
+                }
+
+                AddEntry(ChatAuthor.System, ChatEntryKind.Patch, result.Message + detail, historyKey);
             }
 
             if (_settings.Nudge.Enabled && _settings.Nudge.OnPatchApplied)
             {
-                _nudge.Nudge(_content);
+                _nudge.Nudge(_chatWindow, _content);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Antes, una excepción aquí dejaba la tarjeta en "Aplicando…" para siempre.
+            if (IsInstanceValid(card) && !card.IsQueuedForDeletion())
+            {
+                card.SetState(DiffCardController.CardState.Failed, ex.Message);
             }
 
-            await RefreshIndexAsync();
+            _audit?.Error(AuditCategory.Patch, "apply", root, "exception", ex.Message);
+            AddSystem(LocalizationManager.Format("MSG_ERROR", ex.Message));
         }
         finally
         {
+            _buildOrPatchBusy = false;
+            _buildButton.Disabled = false;
             SetBusy(null);
         }
+
+        await RefreshIndexAsync();
     }
 
     private void OnUndoPatch(DiffCardController card)
@@ -772,12 +1046,20 @@ public partial class MessengerController : Control
             return;
         }
 
+        if (_buildOrPatchBusy)
+        {
+            AddSystem("MSG_BUSY_WAIT", persist: false, translate: true);
+            return;
+        }
+
+        string files = string.Join(',', card.Transaction.Files);
         if (card.Transaction.Undo(out string? error))
         {
+            card.ReleaseResources();
             card.SetState(DiffCardController.CardState.Undone, TranslationServer.Translate("PATCH_UNDONE"));
             AddEntry(ChatAuthor.System, ChatEntryKind.Patch, TranslationServer.Translate("PATCH_UNDONE"));
-            _audit?.Info(AuditCategory.Patch, "undo", string.Join(',', card.Transaction.Files), "ok");
-            _ = RefreshIndexAsync();
+            _audit?.Info(AuditCategory.Patch, "undo", files, "ok");
+            Run(RefreshIndexAsync());
         }
         else
         {
@@ -787,24 +1069,52 @@ public partial class MessengerController : Control
 
     private void OnDiscardPatch(DiffCardController card)
     {
-        card.Transaction?.Dispose();
-        card.Transaction = null;
+        card.ReleaseResources();
         card.SetState(DiffCardController.CardState.Discarded, TranslationServer.Translate("PATCH_DISCARDED"));
     }
 
-    private async Task RefreshIndexAsync()
+    /// <summary>Vuelve a indexar el proyecto abierto (tras un parche, o con F5 si los archivos cambiaron fuera).</summary>
+    private async Task RefreshIndexAsync(bool announce = false)
     {
         if (_index is null)
         {
+            if (announce)
+            {
+                AddSystem("MSG_CONNECT_FIRST", persist: false, translate: true);
+            }
+
             return;
         }
 
         string root = _index.Root;
-        _index = await Task.Run(() => _indexer.Index(root));
-        WorkspaceStateManager.RetainIndexedSelections(_state, _index);
-        _fileTree.ShowIndex(_index, _state.CheckedFiles, _state.IncludedFolders);
+        int version = _openVersion;
+        ProjectIndex index;
+        try
+        {
+            index = await Task.Run(() => _indexer.Index(root));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // La carpeta se movió o se desmontó: se avisa en lugar de fallar en silencio.
+            AddSystem(LocalizationManager.Format("MSG_ERROR", ex.Message));
+            return;
+        }
+
+        if (version != _openVersion || _shutdown)
+        {
+            return; // mientras tanto se abrió otro proyecto
+        }
+
+        _index = index;
+        WorkspaceStateManager.RetainIndexedSelections(_state, index);
+        _fileTree.ShowIndex(index, _state.CheckedFiles, _state.IncludedFolders);
         SaveState();
         ScheduleMeasure();
+        if (announce)
+        {
+            AddSystem(LocalizationManager.Format("MSG_PROJECT_CONNECTED", index.Root, index.Entries.Count, index.SkippedFiles), persist: false);
+        }
+
         await UpdateMapStatusAsync();
     }
 
@@ -818,16 +1128,24 @@ public partial class MessengerController : Control
             return;
         }
 
+        if (_buildOrPatchBusy)
+        {
+            return;
+        }
+
+        string root = _index.Root;
+        string historyKey = HistoryKey;
+        _buildOrPatchBusy = true;
         _buildButton.Disabled = true;
         SetBusy("BUSY_BUILDING");
         try
         {
-            BuildVerification build = await _buildRunner.BuildAsync(_index.Root);
+            BuildVerification build = await _buildRunner.BuildAsync(root);
             string title = build.Success
                 ? LocalizationManager.Format("BUILD_OK", FormatDuration(build.Duration))
                 : LocalizationManager.Format("BUILD_FAILED", FormatDuration(build.Duration));
-            AddEntry(ChatAuthor.System, ChatEntryKind.Build, build.Success ? title : title + "\n```\n" + build.Summary + "\n```");
-            _audit?.Write(build.Success ? AuditLevel.Info : AuditLevel.Error, AuditCategory.Build, "dotnet-build", _index.Root, build.Success ? "ok" : "failed");
+            AddEntry(ChatAuthor.System, ChatEntryKind.Build, build.Success ? title : title + "\n```\n" + build.Summary + "\n```", historyKey);
+            _audit?.Write(build.Success ? AuditLevel.Info : AuditLevel.Error, AuditCategory.Build, "dotnet-build", root, build.Success ? "ok" : "failed");
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -835,13 +1153,14 @@ public partial class MessengerController : Control
         }
         finally
         {
+            _buildOrPatchBusy = false;
             _buildButton.Disabled = false;
             SetBusy(null);
         }
 
-        if (_settings.Nudge.Enabled && _settings.Nudge.OnBuildFinished)
+        if (_settings.Nudge.Enabled && _settings.Nudge.OnBuildFinished && !_shutdown)
         {
-            _nudge.Nudge(_content);
+            _nudge.Nudge(_chatWindow, _content);
         }
     }
 
@@ -856,7 +1175,7 @@ public partial class MessengerController : Control
         }
 
         ProjectIndex index = _index;
-        List<string> folders = _state.IncludedFolders;
+        List<string> folders = [.. _state.IncludedFolders];
         SignatureMapExport export = await Task.Run(() => _packer.ExportSignatureMap(index, Path.GetFileName(index.Root), folders));
 
         string directory = Path.Combine(GodotPaths.UserDataDirectory, "exports");
@@ -875,9 +1194,11 @@ public partial class MessengerController : Control
 
     private async Task UpdateMapStatusAsync()
     {
+        int version = ++_mapStatusVersion;
         if (!_state.UseProjectKnowledgeMap)
         {
             _mapStatus.Text = TranslationServer.Translate("MAP_INLINE");
+            _mapStatus.RemoveThemeColorOverride("font_color"); // no arrastrar el ámbar o verde del modo anterior
             return;
         }
 
@@ -889,8 +1210,13 @@ public partial class MessengerController : Control
         }
 
         ProjectIndex index = _index;
-        List<string> folders = _state.IncludedFolders;
+        List<string> folders = [.. _state.IncludedFolders];
         string current = await Task.Run(() => _packer.ComputeMapFingerprint(index, folders));
+        if (version != _mapStatusVersion || _shutdown)
+        {
+            return; // hay una comprobación más reciente en curso
+        }
+
         bool upToDate = current == _state.UploadedMapFingerprint;
         _mapStatus.Text = TranslationServer.Translate(upToDate ? "MAP_UP_TO_DATE" : "MAP_STALE");
         _mapStatus.AddThemeColorOverride("font_color", GetThemeColor(upToDate ? "light_green" : "light_amber", WlmThemeFactory.Colors));
@@ -900,6 +1226,12 @@ public partial class MessengerController : Control
 
     private void ShowResetDialog()
     {
+        if (IsConversationLocked)
+        {
+            AddSystem("MSG_BUSY_WAIT", persist: false, translate: true);
+            return;
+        }
+
         var dialog = new ConfirmationDialog { Title = "RESET_TITLE", OkButtonText = "RESET_CONFIRM", MinSize = new Vector2I(560, 420) };
         var column = new VBoxContainer();
         column.AddThemeConstantOverride("separation", 8);
@@ -927,6 +1259,7 @@ public partial class MessengerController : Control
             SaveState();
             _history.Clear(HistoryKey);
             _apiConversations.Remove(HistoryKey);
+            _lastCard = null;
             _chat.ShowHistory([]);
             AddSystem(TranslationServer.Translate(text.Length > 0 ? "MSG_CHAT_RESET_WITH_SUMMARY" : "MSG_CHAT_RESET"), persist: true);
             ScheduleMeasure();
@@ -985,7 +1318,7 @@ public partial class MessengerController : Control
             return;
         }
 
-        _ = _gitHubDialog.OpenForAsync(_index.Root);
+        Run(_gitHubDialog.OpenForAsync(_index.Root));
     }
 
     // ───────────────────────────── Tema e idioma en caliente ─────────────────────────────
@@ -993,16 +1326,17 @@ public partial class MessengerController : Control
     private void OnThemeChanged(string id)
     {
         ScheduleMeasure();
-        _ = UpdateMapStatusAsync();
+        Run(UpdateMapStatusAsync());
     }
 
     private void OnLocaleChanged()
     {
+        UpdateConversationTitle();
         _claudeAccount.SetPlan(_settings.ClaudePlan);
         RefreshApiState();
         RefreshClaudeAccount();
         ScheduleMeasure();
-        _ = UpdateMapStatusAsync();
+        Run(UpdateMapStatusAsync());
     }
 
     private static int IndexOf(IReadOnlyList<string> list, string value)
@@ -1020,7 +1354,7 @@ public partial class MessengerController : Control
 
     // ───────────────────────────── Modo API (opcional, de pago) ─────────────────────────────
 
-    private bool HasApiKey => _secrets.TryGet(SecretKeys.AnthropicApiKey, out string key) && key.Length > 0;
+    private bool HasApiKey => _secrets.TryGetOrDefault(SecretKeys.AnthropicApiKey, out string key) && key.Length > 0;
 
     private void RefreshApiState()
     {
@@ -1080,7 +1414,7 @@ public partial class MessengerController : Control
             bool go = ApiCostWarningPolicy.Resolve(_settings.AnthropicApi, choice);
             if (choice == ApiCostWarningChoice.OkDontShowAgain)
             {
-                MessengerConfigProvider.SaveSettings(_settings);
+                SaveSettings();
                 _audit?.Info(AuditCategory.Api, "cost-warning", "-", "dismissed");
             }
 
@@ -1124,7 +1458,7 @@ public partial class MessengerController : Control
     private void SetApiEnabled(bool enabled)
     {
         _settings.AnthropicApi.Enabled = enabled;
-        MessengerConfigProvider.SaveSettings(_settings);
+        SaveSettings();
         _audit?.Info(AuditCategory.Api, enabled ? "enable" : "disable", "-", "ok");
         RefreshApiState();
         if (enabled && !SafeHasApiKey())
@@ -1141,7 +1475,16 @@ public partial class MessengerController : Control
             return;
         }
 
-        _secrets.Set(SecretKeys.AnthropicApiKey, key);
+        try
+        {
+            _secrets.Set(SecretKeys.AnthropicApiKey, key);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            AddSystem(LocalizationManager.Format("MSG_ERROR", ex.Message));
+            return;
+        }
+
         _audit?.Info(AuditCategory.Security, "api-key-saved", _secrets.CredentialsPath, "ok");
         AddSystem("API_KEY_STORED", persist: false, translate: true);
         RefreshApiState();
@@ -1149,9 +1492,18 @@ public partial class MessengerController : Control
 
     private void OnApiKeyDelete()
     {
-        if (_secrets.Remove(SecretKeys.AnthropicApiKey))
+        try
         {
-            _audit?.Info(AuditCategory.Security, "api-key-deleted", _secrets.CredentialsPath, "ok");
+            if (_secrets.Remove(SecretKeys.AnthropicApiKey))
+            {
+                _audit?.Info(AuditCategory.Security, "api-key-deleted", _secrets.CredentialsPath, "ok");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            // Almacén ilegible: se elimina entero, que es lo que el usuario está pidiendo.
+            _secrets.Clear();
+            _audit?.Warning(AuditCategory.Security, "api-key-deleted", _secrets.CredentialsPath, "store-reset", ex.Message);
         }
 
         AddSystem("API_KEY_REMOVED", persist: false, translate: true);
@@ -1183,7 +1535,7 @@ public partial class MessengerController : Control
             return;
         }
 
-        ConfirmApiCost(() => _ = SendViaApiAsync(requestText));
+        ConfirmApiCost(() => Run(SendViaApiAsync(requestText)));
     }
 
     private async Task SendViaApiAsync(string requestText)
@@ -1220,9 +1572,14 @@ public partial class MessengerController : Control
                 AddSystem("API_CONVERSATION_RESTARTED", persist: false, translate: true);
             }
 
-            AddEntry(ChatAuthor.User, ChatEntryKind.Text, request);
+            AddEntry(ChatAuthor.User, ChatEntryKind.Text, request, historyKey);
             _chat.ClearRequest();
             ApiReply reply = await _api.SendAsync(conversation, turn, _apiCts.Token);
+            if (_shutdown)
+            {
+                return;
+            }
+
             _apiSessionCost = _apiSessionCost.Add(reply.Cost);
             _audit?.Write(
                 reply.Status is ApiReplyStatus.Completed or ApiReplyStatus.Truncated ? AuditLevel.Info : AuditLevel.Warning,
@@ -1241,12 +1598,12 @@ public partial class MessengerController : Control
                     AddSystem(LocalizationManager.Format("API_ERROR", TranslationServer.Translate("API_ERROR_" + reply.ErrorKind.ToString().ToUpperInvariant()), reply.ErrorDetail ?? string.Empty), persist: false);
                     return;
                 case ApiReplyStatus.Refused:
-                    AddEntry(ChatAuthor.System, ChatEntryKind.Text, LocalizationManager.Format("API_REFUSED", reply.RefusalCategory ?? "-"));
-                    AddEntry(ChatAuthor.System, ChatEntryKind.Text, CostLine(reply));
+                    AddEntry(ChatAuthor.System, ChatEntryKind.Text, LocalizationManager.Format("API_REFUSED", reply.RefusalCategory ?? "-"), historyKey);
+                    AddEntry(ChatAuthor.System, ChatEntryKind.Text, CostLine(reply), historyKey);
                     return;
             }
 
-            if (packRequest.InheritedSummary is not null)
+            if (packRequest.InheritedSummary is not null && _state.InheritedSummary == packRequest.InheritedSummary)
             {
                 _state.InheritedSummary = null;
                 SaveState();
@@ -1263,25 +1620,32 @@ public partial class MessengerController : Control
                 AddSystem(LocalizationManager.Format("API_FELL_BACK", reply.Model), persist: true);
             }
 
-            AddEntry(ChatAuthor.System, ChatEntryKind.Text, CostLine(reply));
+            AddEntry(ChatAuthor.System, ChatEntryKind.Text, CostLine(reply), historyKey);
             if (_settings.Nudge.Enabled)
             {
-                _nudge.Nudge(_content);
+                _nudge.Nudge(_chatWindow, _content);
             }
         }
         catch (OperationCanceledException)
         {
-            AddSystem("API_CANCELLED", persist: false, translate: true);
+            if (!_shutdown)
+            {
+                AddSystem("API_CANCELLED", persist: false, translate: true);
+            }
+
             _audit?.Info(AuditCategory.Api, "send", contact.Id, "cancelled");
         }
         finally
         {
-            _apiCts.Dispose();
+            _apiCts?.Dispose();
             _apiCts = null;
-            _chat.SetApiBusy(false);
-            SetBusy(null);
-            RefreshApiState();
-            ScheduleMeasure();
+            if (!_shutdown)
+            {
+                _chat.SetApiBusy(false);
+                SetBusy(null);
+                RefreshApiState();
+                ScheduleMeasure();
+            }
         }
     }
 
@@ -1319,16 +1683,27 @@ public partial class MessengerController : Control
         AddEntry(ChatAuthor.User, ChatEntryKind.Nudge, TranslationServer.Translate("MSG_NUDGE_SENT"));
         if (_settings.Nudge.Enabled)
         {
-            _nudge.Nudge(_content);
+            _nudge.Nudge(_chatWindow, _content);
         }
     }
 
     // ───────────────────────────── Utilidades ─────────────────────────────
 
-    private void AddEntry(ChatAuthor author, ChatEntryKind kind, string text)
+    /// <summary>
+    /// Guarda la entrada en el historial de <paramref name="historyKey"/> (por defecto, la conversación visible) y la
+    /// pinta solo si esa conversación sigue en pantalla. Así el resultado de una operación larga nunca acaba en el
+    /// chat de otro contacto o proyecto.
+    /// </summary>
+    private void AddEntry(ChatAuthor author, ChatEntryKind kind, string text, string? historyKey = null)
     {
-        ChatEntry entry = _history.Append(HistoryKey, author, kind, text);
-        _chat.AddEntry(entry);
+        string current = HistoryKey;
+        string target = historyKey ?? current;
+        ChatEntry entry = _history.Append(target, author, kind, text);
+        if (target == current && !_shutdown)
+        {
+            _chat.AddEntry(entry);
+            ShowConversation(focus: false);
+        }
     }
 
     private void AddSystem(string text, bool persist = false, bool translate = false)
@@ -1341,6 +1716,7 @@ public partial class MessengerController : Control
         else
         {
             _chat.AddEntry(new ChatEntry { Author = ChatAuthor.System, Kind = ChatEntryKind.Text, Text = message });
+            ShowConversation(focus: false);
         }
     }
 
@@ -1364,15 +1740,41 @@ public partial class MessengerController : Control
         return FormatHelperZeroAlloc.TryFormatDuration(duration, buffer, out int written) ? buffer[..written].ToString() : string.Empty;
     }
 
+    /// <summary>Pide guardar el estado; las peticiones seguidas se agrupan en una sola escritura.</summary>
     private void SaveState()
+    {
+        if (_saveTimer is null || _shutdown || !_saveTimer.IsInsideTree())
+        {
+            SaveStateNow();
+        }
+        else
+        {
+            _saveTimer.Start();
+        }
+    }
+
+    private void SaveStateNow()
     {
         try
         {
             _stateManager.Save(_state);
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             GD.PushWarning("No se pudo guardar el estado: " + ex.Message);
+        }
+    }
+
+    private void SaveSettings()
+    {
+        try
+        {
+            MessengerConfigProvider.SaveSettings(_settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            GD.PushWarning("No se pudieron guardar los ajustes: " + ex.Message);
+            _audit?.Warning(AuditCategory.App, "save-settings", "-", "failed", ex.Message);
         }
     }
 
@@ -1387,9 +1789,10 @@ public partial class MessengerController : Control
 
         _shutdown = true;
         ThemeManager.ThemeChanged -= OnThemeChanged;
-        SaveState();
+        SaveStateNow();
         _audit?.Info(AuditCategory.App, "exit", "-", "ok");
         _apiCts?.Cancel();
+        _history?.Dispose(); // vuelca al disco los mensajes aún pendientes de escribir
         _api?.Dispose();
         _processes?.Dispose();
         _packer?.Dispose();

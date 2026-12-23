@@ -41,6 +41,110 @@ El formato sigue [Keep a Changelog 1.1.0](https://keepachangelog.com/es-ES/1.1.0
 - Pruebas: tres casos xUnit en `WorkspaceStateManagerTests` (no toca el disco, olvida el último proyecto, persiste
   tras guardar y cargar) y la traducción nueva en la prueba de motor de idiomas.
 
+## [0.4.0] · 2026-12-23 · Tema Windows XP
+
+### Añadido
+- **Cuarto tema, «Windows XP»** (`xp`): el aspecto de MSN Messenger 7 con el estilo Luna. Fondo azul lavanda
+  `#D6DFF7`, tarjetas blancas, bordes `#7F9DB9`, esquinas de 3 px como máximo (`WlmPalette.MaxCornerRadius`) y
+  resaltado naranja al pasar el ratón. Se elige en el selector de tema, sin reiniciar, y convive con los tres
+  anteriores. Recurso `assets/themes/theme_wlm_xp.tres`, texto `THEME_XP` y capturas `14` y `15`.
+
+### Cambiado
+- El tema claro se llama ahora «Claro (Aero)» en los tres idiomas. Su identificador sigue siendo `light`.
+
+## [0.3.0] · 2026-12-23 · Interfaz de dos ventanas, como Messenger
+
+### Cambiado
+- **La ventana principal es ahora la lista de contactos** (estrecha y alta, 420×780): cabecera con avatar, estado y
+  mensaje personal siempre visible, botones *Conectar directorio local* y *Conectar GitHub*, pestañas Contactos,
+  Archivos y Claude, y los selectores de tema e idioma al pie.
+- **La conversación vive en su propia ventana del sistema**, con su barra de acciones (copiar paquete, pegar y
+  parchear, compilar, reiniciar chat), el hilo, la caja de petición y la barra del semáforo de tokens. Se abre al
+  pulsar un contacto o cuando llega un mensaje; su título es «<contacto> - Conversación». Cerrarla solo la oculta.
+- **El Zumbido sacude la ventana de conversación entera** (`NudgeAnimator.Nudge(Window, Control)`). Si la ventana
+  está incrustada o el sistema no deja moverla (Wayland), se sacude el contenido como antes.
+- El grupo **Contactos IA** se puede plegar.
+- `project.godot`: `window/subwindows/embed_subwindows=false` y tamaño inicial 420×780.
+- `--screenshot=<archivo>` guarda además la conversación en `<archivo>-chat.png`.
+- Texto `CHAT_WINDOW_TITLE` en es_ES, en y fr. Capturas `12` y `13`; las capturas 01 a 11 son de la interfaz anterior.
+
+### Sin verificar
+- Probado en Linux (X11 bajo Xvfb). En Windows y macOS no se ha ejecutado; en plataformas sin ventanas secundarias
+  (Android, fuera del alcance) Godot incrusta la conversación dentro de la ventana principal.
+
+## [0.2.0] · 2026-12-23 · Auditoría de rendimiento, robustez y uso
+
+Revisión completa del código en busca de errores silenciosos, cuellos de botella, basura para el recolector, fugas
+de memoria y mejoras de uso. Comprobado en Linux con Godot 4.8 y .NET 10: 0 avisos, 207 casos xUnit y 10 GdUnit4 en
+verde, y recorrido de la aplicación real (parche correcto, parche que no compila y respuesta cortada).
+
+### Corregido (errores silenciosos)
+- **Respuesta de Claude cortada:** un bloque `SEARCH/REPLACE` sin cerrar se aplicaba con lo que hubiera llegado.
+  Ahora el archivo se marca con error («la respuesta está cortada») y no se escribe nada.
+- **Archivos que no son UTF-8:** un archivo con bytes nulos o UTF-8 no válido se reescribía y quedaba dañado. Ahora
+  se rechaza en la vista previa.
+- **Reversión incompleta:** si al restaurar un archivo fallaba la escritura, se abandonaba el resto y se informaba
+  de éxito. Ahora se intenta restaurar todos, con reintentos, se dice cuáles no se pudieron y se conservan sus `.bak`.
+- **Excepción inesperada al escribir o al compilar:** dejaba archivos a medio parchear. Ahora siempre se revierte.
+- **Compilación fallida sin segunda oportunidad:** tras revertir, la tarjeta quedaba inservible. Ahora **Aplicar
+  todo** se vuelve a activar para reintentar (por ejemplo sin compilar, o tras arreglar el proyecto).
+- **Procesos que dejan hijos vivos** (por ejemplo el servidor de compilación de `dotnet`): la app esperaba a que
+  cerrasen la salida, hasta el tiempo máximo. Ahora espera como mucho 3 s tras terminar el proceso (medido: de 12,0 s
+  a 3,0 s con un hijo que vive 12 s).
+- **Envío por API cortado a los 100 s:** el `HttpClient` propio tenía el tiempo máximo por defecto. Ahora manda
+  `timeout_seconds`, y un corte de red o un tiempo agotado se muestran como error de red y no como excepción.
+- **Excepciones perdidas en la interfaz:** las operaciones asíncronas lanzadas desde botones no observaban sus
+  errores. Ahora todas pasan por `Run(Task)`, que los muestra en el chat y los registra en la auditoría.
+- **Carreras al cambiar de proyecto o de contacto:** un indexado lento podía pisar al proyecto recién abierto, y la
+  respuesta de la API o el resultado de un parche podían acabar en el historial de otro contacto. Ahora cada
+  operación lleva versión y el resultado se guarda en la conversación que lo originó; mientras hay una llamada a la
+  API, un parche o una compilación no se puede cambiar de contacto ni de proyecto (aviso `MSG_BUSY_WAIT`).
+- **Compilar y parchear a la vez** ya no es posible (competían por los mismos archivos).
+- **Almacén de credenciales ilegible** (clave maestra perdida o archivo dañado): guardar una credencial nueva
+  fallaba para siempre. Ahora `Set` empieza un almacén vacío; leer sigue sin devolver nunca datos manipulados.
+- **Historial dañado:** un JSON corrupto se sobrescribía en el siguiente guardado. Ahora se conserva como
+  `<archivo>.corrupt`.
+- **Auditoría:** un fallo de disco al escribir el registro tumbaba la operación en curso; ahora se cuenta
+  (`FailedWrites`) y se sigue. Escribir tras cerrar la app ya no lanza.
+- **Filtro de archivos:** al borrar el filtro se restaura el plegado de carpetas anterior (detectado por la nueva
+  prueba de motor).
+- `1000k tokens` pasa a mostrarse como `1.0M`.
+
+### Rendimiento, GC y memoria
+- **Caché de firmas por archivo** en `ContextPackerZeroAlloc` (clave: tamaño y fecha de modificación). Cada clic
+  en una casilla recalculaba el estimador y la huella del mapa leyendo y analizando todos los `.cs`. Medido con 300
+  archivos (8,7 MB): de 317,7 ms y ~600 kB de asignaciones por clic a 9,1 ms y ~39 kB. Un archivo cambiado, o
+  sustituido por un enlace simbólico hacia fuera del proyecto, se vuelve a validar y a leer.
+- **Guardado diferido:** `workspace_state.json` se escribía entero en cada clic y el historial en cada mensaje, en
+  el hilo de la interfaz. Ahora se agrupan (0,4 s) y el historial se escribe en segundo plano; al cerrar se vuelca.
+- **Aplicar parches fuera del hilo de la interfaz** (lectura, copias `.bak` y escritura).
+- **Hilo del chat acotado:** 120 nodos como máximo en todo momento (antes 200 y solo al recargar el historial); se
+  liberan también las cabeceras de grupo huérfanas.
+- **Fugas:** las tarjetas de parche retenían el contenido completo de todos los archivos (antes y después) mientras
+  siguieran en el hilo; ahora lo sueltan al descartarse, deshacerse o salir del hilo. Las transacciones liberan sus
+  copias al cerrarse. Las copias `.bak` abandonadas de más de 7 días se purgan al arrancar.
+- **Menos basura por fotograma:** `AvatarView` y el semáforo reutilizan su `StyleBoxFlat`, y no se redibuja si el
+  valor no cambia; el árbol de archivos no se reconstruye si el listado es idéntico y guarda en caché la selección.
+- Salida de procesos capturada con un búfer acotado propio (`BoundedCapture`).
+
+### Añadido (uso)
+- **Filtro** de archivos por nombre o ruta, botón **Desmarcar todo** y botón **Actualizar** (F5) en la pestaña
+  Archivos. Al reindexar se conservan las carpetas desplegadas.
+- **Atajos de teclado:** Ctrl+O conectar carpeta, Ctrl+G GitHub, Ctrl+Mayús+C copiar paquete, Ctrl+Mayús+V pegar
+  respuesta y parchear, Ctrl+B compilar, F5 actualizar, Ctrl+Intro enviar la petición desde el cuadro de texto
+  (copia el paquete, o lo envía por API si el modo API está activo). En macOS, Cmd en lugar de Ctrl.
+- **Guía de tres pasos** en las conversaciones vacías.
+- El estimador de tokens se actualiza mientras se escribe la petición.
+- Diálogo de GitHub: Intro en el campo del token lo guarda; no se pueden lanzar dos «Commit, push y PR» a la vez.
+- Textos `MSG_BUSY_WAIT`, `FILES_REFRESH*`, `FILES_FILTER`, `FILES_CLEAR_SELECTION*` y `CHAT_EMPTY_HINT` en es_ES,
+  en y fr.
+- Pruebas: `RobustnessRegressionTests` (27 casos xUnit) y `UiBehaviourEngineTests` (4 casos GdUnit4).
+
+### Sin verificar en esta entrega
+- Windows (incluida la ruta DPAPI) y macOS: todo se ejecutó en Linux.
+- Llamada real a `api.anthropic.com`: no había clave; el cambio de tiempo máximo se probó con el servidor falso.
+- Android sigue fuera del alcance.
+
 ## [0.1.0] · 2026-12-18
 
 Primera versión completa, entregada en cinco fases.

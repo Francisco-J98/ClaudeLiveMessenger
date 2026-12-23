@@ -4,7 +4,8 @@ namespace ClaudeLiveMessenger.UI;
 
 /// <summary>
 /// Colores de un tema inspirado en Windows Live Messenger (recursos propios, sin arte original).
-/// Tres variantes: Claro (WLM Classic Daylight), Oscuro (WLM Dark Slate) y Noche (OLED / Night Shift).
+/// Cuatro variantes: Claro (Aero, WLM Classic Daylight), Oscuro (WLM Dark Slate), Noche (OLED / Night Shift) y
+/// Windows XP (MSN Messenger 7, estilo Luna).
 /// </summary>
 public sealed record WlmPalette(
     string Id,
@@ -117,7 +118,44 @@ public sealed record WlmPalette(
         LightAmber: Color.FromHtml("#B98A2E"),
         LightRed: Color.FromHtml("#A84848"));
 
-    public static IReadOnlyList<WlmPalette> All { get; } = [Light, Dark, Night];
+    /// <summary>
+    /// Windows XP (MSN Messenger 7 con el estilo Luna): azul lavanda, botones casi cuadrados con borde gris azulado
+    /// y resaltado naranja al pasar el ratón.
+    /// </summary>
+    public static readonly WlmPalette Xp = new(
+        Id: "xp",
+        Background: Color.FromHtml("#D6DFF7"),
+        Card: Color.FromHtml("#FFFFFF"),
+        CardAlt: Color.FromHtml("#ECF1FB"),
+        Text: Color.FromHtml("#000000"),
+        TextMuted: Color.FromHtml("#4A5A7A"),
+        Accent: Color.FromHtml("#0A46C8"),
+        AccentSoft: Color.FromHtml("#C1D2EE"),
+        Border: Color.FromHtml("#7F9DB9"),
+        HeaderTop: Color.FromHtml("#F4F8FE"),
+        HeaderBottom: Color.FromHtml("#9DB9EB"),
+        ButtonTop: Color.FromHtml("#FFFFFF"),
+        ButtonBottom: Color.FromHtml("#E3E8F4"),
+        ButtonHover: Color.FromHtml("#FFE7A2"),
+        StatusOnline: Color.FromHtml("#2FA32F"),
+        StatusCoding: Color.FromHtml("#D23B1E"),
+        StatusAway: Color.FromHtml("#F0A30A"),
+        DiffAddedBg: Color.FromHtml("#DFF3DF"),
+        DiffAddedText: Color.FromHtml("#0F5A1E"),
+        DiffRemovedBg: Color.FromHtml("#FBE3E0"),
+        DiffRemovedText: Color.FromHtml("#8A1C1C"),
+        CodeBg: Color.FromHtml("#F3F6FC"),
+        LightGreen: Color.FromHtml("#2FA32F"),
+        LightAmber: Color.FromHtml("#E39A0C"),
+        LightRed: Color.FromHtml("#D23B1E"))
+    {
+        MaxCornerRadius = 3,
+    };
+
+    /// <summary>Tope del radio de las esquinas. Aero las redondea; Luna (XP) las deja casi rectas.</summary>
+    public int MaxCornerRadius { get; init; } = int.MaxValue;
+
+    public static IReadOnlyList<WlmPalette> All { get; } = [Light, Dark, Night, Xp];
 
     public static WlmPalette ById(string id) => All.FirstOrDefault(p => p.Id == id) ?? Light;
 }

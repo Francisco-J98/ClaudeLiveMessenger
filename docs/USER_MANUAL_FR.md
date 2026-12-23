@@ -10,7 +10,7 @@ Version 0.1.0 · Windows et Linux · [Español](USER_MANUAL_ES.md) · [English](
 1. [Présentation et fonctionnement avec Claude Pro](#1-présentation-et-fonctionnement-avec-claude-pro)
 2. [Installation](#2-installation)
 3. [Configuration initiale](#3-configuration-initiale)
-4. [La fenêtre principale](#4-la-fenêtre-principale)
+4. [Les deux fenêtres](#4-les-deux-fenêtres)
 5. [Connecter un dossier local](#5-connecter-un-dossier-local)
 6. [Le flux d'économie de jetons](#6-le-flux-déconomie-de-jetons)
 7. [Sessions longues : carte dans le Projet et réinitialisation avec résumé](#7-sessions-longues--carte-dans-le-projet-et-réinitialisation-avec-résumé)
@@ -22,6 +22,7 @@ Version 0.1.0 · Windows et Linux · [Español](USER_MANUAL_ES.md) · [English](
 13. [Personnaliser les contacts IA](#13-personnaliser-les-contacts-ia)
 14. [Résolution des erreurs fréquentes](#14-résolution-des-erreurs-fréquentes)
 15. [Mode API facultatif (payant)](#15-mode-api-facultatif-payant)
+16. [Raccourcis, filtre de fichiers et récupération après erreur](#16-raccourcis-filtre-de-fichiers-et-récupération-après-erreur)
 
 ---
 
@@ -98,34 +99,48 @@ application fermée.
 Le thème, la langue, le dernier projet et les fichiers cochés sont enregistrés automatiquement dans
 `workspace_state.json`.
 
-## 4. La fenêtre principale
+## 4. Les deux fenêtres
 
-![Fenêtre principale](screenshots/01-contactos.png)
+Comme dans Messenger, il y a deux fenêtres : la **liste de contacts**, qui est la fenêtre principale, et la
+**fenêtre de conversation**, qui s'ouvre quand vous cliquez sur un contact ou quand un message arrive (par exemple
+après la connexion d'un dossier). Fermer la conversation ne fait que la masquer ; fermer la liste de contacts quitte
+l'application.
 
-**Barre d'outils**
+> Les captures 01 à 11 de ce manuel viennent de la version précédente, à fenêtre unique. Les boutons et les textes
+> sont les mêmes ; seule leur répartition entre les deux fenêtres a changé.
+
+### Liste de contacts
+
+![Liste de contacts](screenshots/12-lista-contactos-msn.png)
+
+- **En-tête :** votre avatar, votre statut (*En ligne*, *En train de coder*, *Absent*) et le dossier actif comme
+  message personnel. Il reste visible dans les trois onglets.
+- **Connecter un dossier local** (Ctrl+O) et **Connecter GitHub** (Ctrl+G).
+- **Contacts :** le groupe repliable **Contacts IA** : *Claude Opus - Architecte* (conception et modifications),
+  *Claude Opus - Réviseur Zero-GC* (performances et sécurité) et *Claude Sonnet - Tests* (tests xUnit). Chacun ajoute
+  son propre System Prompt au paquet. Un clic ouvre sa conversation.
+- **Fichiers :** l'arborescence du projet avec des cases à cocher.
+- **Claude :** votre forfait, les raccourcis vers claude.ai et vos Projets.
+- **Pied :** les sélecteurs de **Thème** et de **Langue**.
+
+### Fenêtre de conversation
+
+![Fenêtre de conversation](screenshots/13-ventana-conversacion.png)
 
 | Bouton | Action |
 |---|---|
-| **Connecter un dossier local** | Choisit le dossier du projet et l'indexe |
-| **Connecter GitHub** | Ouvre la fenêtre commit, push et Pull Request |
 | **Copier le paquet Claude Pro** | Place contexte + demande dans le presse-papiers et ouvre Claude |
 | **Coller la réponse et patcher** | Lit la réponse de Claude et prévisualise les modifications |
 | **Compiler le projet (dotnet build)** | Compile le projet connecté |
 | **Réinitialiser le chat (hériter du résumé)** | Démarre un nouveau chat avec un résumé de l'actuel |
 
-**Onglets de gauche**
+En dessous se trouvent la conversation avec le contact (son avatar en haut à droite, le vôtre en bas), la zone de
+demande, **Copier le paquet** et **Wizz**. Le Wizz secoue toute la fenêtre, comme l'original ; sous Wayland, où le
+système n'autorise pas le déplacement des fenêtres, il secoue son contenu.
 
-- **Contacts :** votre avatar, votre statut (*En ligne*, *En train de coder*, *Absent*), le dossier actif comme
-  message personnel et les **Contacts IA** : *Claude Opus - Architecte* (conception et modifications), *Claude Opus -
-  Réviseur Zero-GC* (performances et sécurité) et *Claude Sonnet - Tests* (tests xUnit). Chacun ajoute son propre
-  System Prompt au paquet.
-- **Fichiers :** l'arborescence du projet avec des cases à cocher.
-- **Claude :** votre forfait, les raccourcis vers claude.ai et vos Projets.
+**Barre d'état :** feu tricolore et jetons estimés, pourcentage d'économie, fichiers complets et fichiers de la carte.
 
-**À droite :** la conversation avec le contact choisi, la zone de demande, **Copier le paquet** et **Wizz**.
-
-**Barre d'état :** feu tricolore et jetons estimés, pourcentage d'économie, fichiers complets et fichiers de la
-carte, ainsi que les sélecteurs de **Thème** et de **Langue**.
+Le raccourci de chaque bouton fonctionne dans la fenêtre qui le contient.
 
 ## 5. Connecter un dossier local
 
@@ -313,7 +328,11 @@ attendant. Il se règle dans `nudge` (`enabled`, `on_build_finished`, `on_patch_
 
 Dans la barre d'état, en bas à droite :
 
-- **Thème :** *Clair* (WLM Classic Daylight), *Sombre* (Dark Slate, accents cyan) et *Nuit OLED* (noir pur, accents
+- **Thème Windows XP :** l'apparence de MSN Messenger 7 avec le style Luna : fond bleu lavande, coins presque
+  droits, bordures gris-bleu et surbrillance orange au survol.
+
+  ![Thème Windows XP](screenshots/15-tema-xp-conversacion.png)
+- **Thème :** *Clair (Aero)* (WLM Classic Daylight), *Sombre* (Dark Slate, accents cyan) et *Nuit OLED* (noir pur, accents
   ambre pour le travail de nuit). Changement instantané, sans redémarrage.
 - **Langue :** Español, English et Français. Instantané également.
 
@@ -433,3 +452,39 @@ Chaque contact indique son modèle dans `api_model` (`system_prompts.json`) : le
 | *Claude a refusé la requête…* | Filtre de sécurité | Reformulez la requête ou utilisez le flux Pro |
 | *La réponse a atteint la limite de jetons…* | `max_tokens` trop bas | Augmentez-le ou demandez des changements plus petits |
 | *base_url doit être en HTTPS…* | `base_url` pointe vers HTTP | Remettez `https://api.anthropic.com` |
+
+---
+
+## 16. Raccourcis, filtre de fichiers et récupération après erreur
+
+### Raccourcis clavier
+
+| Raccourci | Action |
+|---|---|
+| Ctrl+O | Connecter un dossier local |
+| Ctrl+G | Connecter GitHub |
+| Ctrl+Maj+C | Copier le paquet Claude Pro |
+| Ctrl+Maj+V | Coller la réponse et patcher |
+| Ctrl+B | Compiler le projet |
+| F5 | Actualiser la liste des fichiers |
+| Ctrl+Entrée (dans la zone de demande) | Copier le paquet, ou l'envoyer par l'API si le mode API est actif |
+
+Sur macOS, utilisez Cmd à la place de Ctrl.
+
+### Onglet Fichiers
+
+- **Filtrer par nom ou chemin :** saisissez une partie du nom et seuls les fichiers correspondants restent
+  visibles, dossiers dépliés. Le filtre ne modifie aucune case ; en l'effaçant, les dossiers reprennent leur état.
+- **Tout décocher :** décoche tous les fichiers. Les dossiers de la carte ne changent pas.
+- **Actualiser (F5) :** relit le dossier après un ajout, une suppression ou une modification hors de
+  l'application. Vos cases et les dossiers dépliés sont conservés.
+
+### En cas de problème pendant un patch
+
+| Ce que vous voyez | Ce qui s'est passé | Que faire |
+|---|---|---|
+| *Bloque SEARCH/REPLACE sin cerrar… la respuesta está cortada* (les messages du moteur de patchs sont en espagnol) | La réponse a été copiée avant la fin, ou Claude a atteint sa limite | Demandez à Claude de continuer ou de répéter le changement, puis copiez toute la réponse. Rien n'a été écrit |
+| La compilation échoue et **Tout appliquer** reste actif | Les fichiers ont été restaurés | Envoyez l'erreur à Claude, ou décochez *Compiler ensuite* et appliquez de nouveau si l'échec est sans rapport avec le patch |
+| *El archivo no es texto UTF-8…* | Le fichier est binaire ou utilise un autre encodage | Convertissez-le en UTF-8 ou modifiez-le à la main |
+| *Attendez la fin de l'opération en cours…* | Une compilation, un patch ou une réponse de l'API est en cours | Attendez la fin (ou annulez l'envoi par l'API) avant de changer de contact ou de projet |
+| *ATENCIÓN: no se pudieron restaurar…* | Le disque ou un antivirus a bloqué l'écriture pendant la restauration | Le message indique le dossier qui contient encore les copies d'origine ; recopiez-les à la main |

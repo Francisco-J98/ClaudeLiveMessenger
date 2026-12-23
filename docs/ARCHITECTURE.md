@@ -200,6 +200,12 @@ en caché no cambia entre peticiones.
 `~/.local/share/godot/app_userdata/Claude Live Messenger/` en Linux. Todas las escrituras JSON son atómicas
 (archivo temporal y renombrado) mediante `JsonConfigLoader.SaveFileAtomic`.
 
+El estado del espacio de trabajo se guarda agrupado (0,4 s después del último cambio) y el historial se escribe en
+segundo plano con el mismo retardo; al cerrar la aplicación ambos se vuelcan de inmediato (`SaveStateNow`,
+`ChatHistoryStore.Flush`). Un historial ilegible se conserva como `<archivo>.corrupt` y un almacén de credenciales
+ilegible se sustituye por uno vacío al guardar una credencial nueva. Las copias `.bak` de parches que quedaron sin
+cerrar se purgan al arrancar pasados 7 días (`AtomicDiffPatcher.PurgeStaleBackups`).
+
 ## 6. Decisiones de diseño
 
 | # | Decisión | Motivo | Alternativa descartada |
@@ -219,6 +225,10 @@ en caché no cambia entre peticiones.
 | D10 | PAT por variables `GIT_CONFIG_COUNT/KEY/VALUE` | No aparece en `ps`, en argumentos ni en `.git/config` | URL con token o *credential helper* |
 | D11 | xUnit v3 para la lógica y GdUnit4 solo para el motor | xUnit mide asignaciones de forma fiable y no necesita Godot | Todo en GdUnit4 |
 | D12 | Pruebas GdUnit4 compiladas solo en `Debug` | Ni el código de prueba ni sus paquetes llegan a `ExportRelease` | Proyecto de pruebas separado (soportado solo desde 5.1.0-rc7) |
+| D17 | Caché de firmas por archivo (tamaño + fecha de modificación) en `ContextPackerZeroAlloc` | El estimador y la huella del mapa se recalculan en cada clic; con 300 archivos pasa de 318 ms a 9 ms | Recalcular siempre, o vigilar el disco con `FileSystemWatcher` |
+| D18 | Guardado agrupado del estado y escritura del historial en segundo plano | Ni un clic ni un mensaje deben esperar al disco | Escribir en el hilo de la interfaz en cada cambio |
+| D19 | Tras terminar un proceso se espera su salida 3 s como máximo | Un proceso nieto que hereda la tubería (servidor de compilación) no debe colgar la app | Esperar al cierre de la tubería |
+| D20 | Dos ventanas del sistema: la lista de contactos es la ventana raíz y la conversación es un nodo `Window` no incrustado, hijo de `MessengerController` | Es la esencia de Messenger; un solo controlador y un solo `ChatWindowView` que cambia de contacto mantienen el estado simple | Una ventana por contacto (varios hilos y tarjetas vivos a la vez) o una sola ventana partida |
 | D13 | Sonido del Zumbido sintetizado (`AudioStreamWav`) y avatares dibujados | Sin recursos de terceros | Archivos de audio o imagen |
 
 ## 7. Concurrencia
@@ -229,3 +239,8 @@ en caché no cambia entre peticiones.
   `ProcessTreeManager`, `AtomicDiffPatcher`, `ContextPackerZeroAlloc`, `ChatHistoryStore`, `WorkspaceStateManager`).
 - `ProcessTreeManager` aplica tiempo máximo y cancelación matando el árbol completo de procesos, y limita la salida
   capturada.
+- Las operaciones lanzadas desde la interfaz pasan por `Run(Task)`, que muestra y audita cualquier excepción. Abrir
+  un proyecto y calcular el estado del mapa llevan un contador de versión: si llega un resultado antiguo, se descarta.
+- Mientras hay una llamada a la API, un parche o una compilación en curso (`IsConversationLocked`) no se cambia de
+  contacto ni de proyecto, y cada entrada del chat se guarda en la conversación que la originó.
+- Compilar y aplicar parches se excluyen entre sí; el parche se aplica en `Task.Run`.

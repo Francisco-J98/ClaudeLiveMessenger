@@ -16,6 +16,12 @@ public sealed class FilePatch(string relativePath, PatchOperation operation)
     public string RelativePath { get; } = relativePath;
     public PatchOperation Operation { get; set; } = operation;
     public List<PatchHunk> Hunks { get; } = [];
+
+    /// <summary>
+    /// Error detectado al leer la respuesta (p. ej. un bloque cortado). Si no es <c>null</c>, el archivo no se
+    /// puede parchear y, por la regla "Todo o Nada", tampoco el resto del plan.
+    /// </summary>
+    public string? ParseError { get; set; }
 }
 
 /// <summary>Resultado de leer la respuesta de Claude.</summary>
@@ -72,9 +78,22 @@ public sealed class PatchPlan
 
     public IReadOnlyList<FilePatchPreview> Previews { get; }
 
-    internal IReadOnlyList<PreparedFile> Prepared { get; }
+    internal IReadOnlyList<PreparedFile> Prepared { get; private set; }
 
-    public bool IsValid => Previews.Count > 0 && Previews.All(p => p.IsValid);
+    /// <summary><c>true</c> tras <see cref="Release"/>: el plan solo conserva la vista previa.</summary>
+    public bool IsReleased { get; private set; }
+
+    public bool IsValid => !IsReleased && Previews.Count > 0 && Previews.All(p => p.IsValid);
+
+    /// <summary>
+    /// Suelta el contenido de los archivos (original y parcheado) cuando el plan ya no se va a aplicar
+    /// (descartado, deshecho o fuera del hilo). La vista previa se conserva para seguir mostrándola.
+    /// </summary>
+    public void Release()
+    {
+        IsReleased = true;
+        Prepared = [];
+    }
 
     public int TotalAdded => Previews.Sum(p => p.Added);
 
@@ -99,4 +118,11 @@ public sealed record PatchApplyResult(
     PatchFailureStage FailureStage,
     string Message,
     BuildVerification? Build,
-    PatchTransaction? Transaction);
+    PatchTransaction? Transaction)
+{
+    /// <summary>
+    /// <c>true</c> si el fallo dejó el disco como estaba y el mismo plan puede volver a intentarse
+    /// (compilación fallida con rollback completo u otro parche en curso).
+    /// </summary>
+    public bool CanRetry { get; init; }
+}

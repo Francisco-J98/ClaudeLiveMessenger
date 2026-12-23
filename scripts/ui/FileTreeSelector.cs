@@ -7,6 +7,7 @@ namespace ClaudeLiveMessenger.UI;
 /// Árbol de archivos con checkboxes quirúrgicos:
 /// columna 1 = enviar el archivo completo (marcar una carpeta marca todo su contenido);
 /// columna 2 = carpetas incluidas en el Mapa de Firmas (ninguna marcada = todo el proyecto).
+/// Incluye un filtro por nombre o ruta y un botón para desmarcar todo.
 /// </summary>
 public partial class FileTreeSelector : VBoxContainer
 {
@@ -15,7 +16,21 @@ public partial class FileTreeSelector : VBoxContainer
 
     private Tree _tree = null!;
     private Label _summary = null!;
+    private LineEdit _filter = null!;
+    private Button _clear = null!;
     private bool _suppressEvents;
+
+    // Lo que hay pintado: si un reindexado devuelve exactamente los mismos archivos, el árbol no se reconstruye
+    // (antes se rehacía entero tras cada parche o compilación, perdiendo carpetas desplegadas y posición).
+    private string? _shownRoot;
+    private string[] _shownPaths = [];
+
+    // Selección en caché: recorrer el árbol cuesta una llamada al motor por nodo, y cada clic la pedía cuatro veces.
+    private List<string>? _checkedCache;
+    private List<string>? _foldersCache;
+
+    // Carpetas plegadas antes de empezar a filtrar, para restaurarlas al borrar el filtro.
+    private HashSet<string>? _collapsedBeforeFilter;
 
     public event Action? SelectionChanged;
 
@@ -25,6 +40,30 @@ public partial class FileTreeSelector : VBoxContainer
 
         _summary = new Label { Text = "FILES_EMPTY", ThemeTypeVariation = WlmThemeFactory.MutedLabel, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         AddChild(_summary);
+
+        var tools = new HBoxContainer();
+        tools.AddThemeConstantOverride("separation", 6);
+        AddChild(tools);
+
+        _filter = new LineEdit
+        {
+            PlaceholderText = "FILES_FILTER",
+            ClearButtonEnabled = true,
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            CustomMinimumSize = new Vector2(0, WlmThemeFactory.MinTouchSize),
+        };
+        _filter.TextChanged += ApplyFilter;
+        tools.AddChild(_filter);
+
+        _clear = new Button
+        {
+            Text = "FILES_CLEAR_SELECTION",
+            TooltipText = "FILES_CLEAR_SELECTION_TIP",
+            Disabled = true,
+            CustomMinimumSize = new Vector2(0, WlmThemeFactory.MinTouchSize),
+        };
+        _clear.Pressed += ClearSelection;
+        tools.AddChild(_clear);
 
         _tree = new Tree
         {
@@ -54,6 +93,11 @@ public partial class FileTreeSelector : VBoxContainer
     public void Clear()
     {
         _tree.Clear();
+        _shownRoot = null;
+        _shownPaths = [];
+        _collapsedBeforeFilter = null;
+        InvalidateSelection();
+        _clear.Disabled = true;
         _summary.Text = "FILES_EMPTY";
         _summary.AutoTranslateMode = AutoTranslateModeEnum.Always;
     }
@@ -61,17 +105,30 @@ public partial class FileTreeSelector : VBoxContainer
     public void ShowIndex(ProjectIndex index, IReadOnlyCollection<string> checkedFiles, IReadOnlyCollection<string> mapFolders)
     {
         ArgumentNullException.ThrowIfNull(index);
+        if (IsSameListing(index))
+        {
+            return; // mismos archivos: se conservan marcas, carpetas desplegadas y desplazamiento
+        }
+
+        // Mismo proyecto con archivos nuevos o borrados: se respetan las carpetas que el usuario plegó o desplegó.
+        bool sameRoot = _shownRoot is not null && ProjectIndexer.PathComparer.Equals(_shownRoot, index.Root);
+        Dictionary<string, bool>? previousCollapse = sameRoot ? CaptureCollapseState() : null;
+
         _suppressEvents = true;
         _tree.Clear();
+        _collapsedBeforeFilter = null;
         TreeItem root = _tree.CreateItem();
         var folders = new Dictionary<string, TreeItem>(StringComparer.Ordinal) { [string.Empty] = root };
         var checkedSet = new HashSet<string>(checkedFiles, StringComparer.Ordinal);
         var mapSet = new HashSet<string>(mapFolders, StringComparer.Ordinal);
+        var paths = new string[index.Entries.Count];
 
-        foreach (ProjectFileEntry entry in index.Entries)
+        for (int i = 0; i < index.Entries.Count; i++)
         {
+            ProjectFileEntry entry = index.Entries[i];
+            paths[i] = entry.RelativePath;
             int slash = entry.RelativePath.LastIndexOf('/');
-            TreeItem parent = EnsureFolder(slash < 0 ? string.Empty : entry.RelativePath[..slash], folders, mapSet);
+            TreeItem parent = EnsureFolder(slash < 0 ? string.Empty : entry.RelativePath[..slash], folders, mapSet, previousCollapse);
             TreeItem item = _tree.CreateItem(parent);
             item.SetCellMode(FileColumn, TreeItem.TreeCellMode.Check);
             item.SetEditable(FileColumn, true);
@@ -88,35 +145,159 @@ public partial class FileTreeSelector : VBoxContainer
             RefreshFolderState(folder);
         }
 
+        _shownRoot = index.Root;
+        _shownPaths = paths;
         _suppressEvents = false;
+        InvalidateSelection();
         UpdateSummary();
+        if (_filter.Text.Length > 0)
+        {
+            ApplyFilter(_filter.Text);
+        }
     }
 
-    public List<string> GetCheckedFiles()
+    /// <summary>Escribe el filtro y lo aplica (igual que teclearlo).</summary>
+    public void SetFilter(string text)
+    {
+        _filter.Text = text;
+        ApplyFilter(text);
+    }
+
+    /// <summary>Rutas de los archivos visibles con el filtro actual, en orden.</summary>
+    internal List<string> VisibleFiles()
     {
         var result = new List<string>();
         TreeItem? root = _tree.GetRoot();
         if (root is not null)
         {
-            Collect(root, result);
+            CollectVisible(root, result);
         }
 
         return result;
     }
 
-    public List<string> GetMapFolders()
+    /// <summary>Carpetas desplegadas (visibles o no).</summary>
+    internal List<string> ExpandedFolders() =>
+        [.. CaptureCollapseState().Where(pair => !pair.Value).Select(pair => pair.Key).Order(StringComparer.Ordinal)];
+
+    /// <summary>Pliega o despliega una carpeta por su ruta (como hacer clic en su flecha).</summary>
+    internal void SetFolderCollapsed(string path, bool collapsed)
     {
-        var result = new List<string>();
         TreeItem? root = _tree.GetRoot();
-        if (root is not null)
+        TreeItem? folder = root is null ? null : FindFolder(root, path);
+        if (folder is not null)
         {
-            CollectFolders(root, result);
+            folder.Collapsed = collapsed;
         }
-
-        return result;
     }
 
-    private TreeItem EnsureFolder(string path, Dictionary<string, TreeItem> folders, HashSet<string> mapSet)
+    private static TreeItem? FindFolder(TreeItem item, string path)
+    {
+        foreach (TreeItem child in item.GetChildren())
+        {
+            if (child.GetCellMode(MapColumn) != TreeItem.TreeCellMode.Check)
+            {
+                continue;
+            }
+
+            if (child.GetMetadata(MapColumn).AsString() == path)
+            {
+                return child;
+            }
+
+            TreeItem? nested = FindFolder(child, path);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    private static void CollectVisible(TreeItem item, List<string> result)
+    {
+        foreach (TreeItem child in item.GetChildren())
+        {
+            if (!child.Visible)
+            {
+                continue;
+            }
+
+            string path = child.GetMetadata(FileColumn).AsString();
+            if (path.Length > 0)
+            {
+                result.Add(path);
+            }
+            else
+            {
+                CollectVisible(child, result);
+            }
+        }
+    }
+
+    public List<string> GetCheckedFiles() => [.. CheckedFiles()];
+
+    public List<string> GetMapFolders() => [.. MapFolders()];
+
+    private bool IsSameListing(ProjectIndex index)
+    {
+        if (_shownRoot is null
+            || _tree.GetRoot() is null
+            || !ProjectIndexer.PathComparer.Equals(_shownRoot, index.Root)
+            || _shownPaths.Length != index.Entries.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < _shownPaths.Length; i++)
+        {
+            if (!string.Equals(_shownPaths[i], index.Entries[i].RelativePath, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private List<string> CheckedFiles()
+    {
+        if (_checkedCache is null)
+        {
+            _checkedCache = [];
+            TreeItem? root = _tree.GetRoot();
+            if (root is not null)
+            {
+                Collect(root, _checkedCache);
+            }
+        }
+
+        return _checkedCache;
+    }
+
+    private List<string> MapFolders()
+    {
+        if (_foldersCache is null)
+        {
+            _foldersCache = [];
+            TreeItem? root = _tree.GetRoot();
+            if (root is not null)
+            {
+                CollectFolders(root, _foldersCache);
+            }
+        }
+
+        return _foldersCache;
+    }
+
+    private void InvalidateSelection()
+    {
+        _checkedCache = null;
+        _foldersCache = null;
+    }
+
+    private TreeItem EnsureFolder(string path, Dictionary<string, TreeItem> folders, HashSet<string> mapSet, Dictionary<string, bool>? previousCollapse)
     {
         if (folders.TryGetValue(path, out TreeItem? existing))
         {
@@ -124,7 +305,7 @@ public partial class FileTreeSelector : VBoxContainer
         }
 
         int slash = path.LastIndexOf('/');
-        TreeItem parent = EnsureFolder(slash < 0 ? string.Empty : path[..slash], folders, mapSet);
+        TreeItem parent = EnsureFolder(slash < 0 ? string.Empty : path[..slash], folders, mapSet, previousCollapse);
         TreeItem folder = _tree.CreateItem(parent);
         folder.SetCellMode(FileColumn, TreeItem.TreeCellMode.Check);
         folder.SetEditable(FileColumn, true);
@@ -136,7 +317,9 @@ public partial class FileTreeSelector : VBoxContainer
         folder.SetChecked(MapColumn, mapSet.Contains(path));
         folder.SetMetadata(MapColumn, path);
         folder.SetTooltipText(MapColumn, "FILES_MAP_TOOLTIP");
-        folder.Collapsed = path.Contains('/', StringComparison.Ordinal);
+        folder.Collapsed = previousCollapse is not null && previousCollapse.TryGetValue(path, out bool collapsed)
+            ? collapsed
+            : path.Contains('/', StringComparison.Ordinal);
         folders[path] = folder;
         return folder;
     }
@@ -158,30 +341,190 @@ public partial class FileTreeSelector : VBoxContainer
         if (_tree.GetEditedColumn() == FileColumn)
         {
             bool value = item.IsChecked(FileColumn);
-            SetCheckedRecursive(item, value);
-            for (TreeItem? parent = item.GetParent(); parent is not null && parent != _tree.GetRoot(); parent = parent.GetParent())
+            SetCheckedRecursive(item, value, visibleOnly: _filter.Text.Length > 0);
+            TreeItem? root = _tree.GetRoot();
+            if (item.GetChildCount() > 0)
             {
-                RefreshFolderState(parent);
+                // Con filtro activo solo se marcó lo visible: el estado de la carpeta depende de todos sus hijos.
+                RefreshFolderState(item);
+            }
+
+            for (TreeItem? parent = item.GetParent(); parent is not null && parent != root; parent = parent.GetParent())
+            {
+                RefreshFolderState(parent, recurse: false);
             }
         }
 
         _suppressEvents = false;
+        InvalidateSelection();
         UpdateSummary();
         SelectionChanged?.Invoke();
     }
 
-    private static void SetCheckedRecursive(TreeItem item, bool value)
+    /// <summary>Desmarca todos los archivos (las carpetas del mapa no cambian).</summary>
+    private void ClearSelection()
     {
+        TreeItem? root = _tree.GetRoot();
+        if (root is null || CheckedFiles().Count == 0)
+        {
+            return;
+        }
+
+        _suppressEvents = true;
+        foreach (TreeItem child in root.GetChildren())
+        {
+            SetCheckedRecursive(child, false, visibleOnly: false);
+        }
+
+        _suppressEvents = false;
+        InvalidateSelection();
+        UpdateSummary();
+        SelectionChanged?.Invoke();
+    }
+
+    /// <summary>
+    /// Muestra solo los archivos cuyo nombre o ruta contiene el texto (sin distinguir mayúsculas) y despliega las
+    /// carpetas con coincidencias. Al borrar el filtro vuelve el plegado anterior. No cambia ninguna marca.
+    /// </summary>
+    private void ApplyFilter(string text)
+    {
+        TreeItem? root = _tree.GetRoot();
+        if (root is null)
+        {
+            return;
+        }
+
+        string needle = text.Trim();
+        if (needle.Length == 0)
+        {
+            foreach (TreeItem child in root.GetChildren())
+            {
+                ShowAll(child, _collapsedBeforeFilter);
+            }
+
+            _collapsedBeforeFilter = null;
+            return;
+        }
+
+        if (_collapsedBeforeFilter is null)
+        {
+            // Se captura en una variable local: CaptureCollapseState consulta _collapsedBeforeFilter y, si ya
+            // estuviera asignado (vacío), daría todas las carpetas por desplegadas.
+            var collapsedNow = new HashSet<string>(StringComparer.Ordinal);
+            foreach ((string path, bool collapsed) in CaptureCollapseState())
+            {
+                if (collapsed)
+                {
+                    collapsedNow.Add(path);
+                }
+            }
+
+            _collapsedBeforeFilter = collapsedNow;
+        }
+
+        foreach (TreeItem child in root.GetChildren())
+        {
+            FilterItem(child, needle);
+        }
+    }
+
+    private static bool FilterItem(TreeItem item, string needle)
+    {
+        string path = item.GetMetadata(FileColumn).AsString();
+        if (path.Length > 0)
+        {
+            bool match = path.Contains(needle, StringComparison.OrdinalIgnoreCase);
+            item.Visible = match;
+            return match;
+        }
+
+        bool any = false;
+        foreach (TreeItem child in item.GetChildren())
+        {
+            any |= FilterItem(child, needle);
+        }
+
+        item.Visible = any;
+        if (any)
+        {
+            item.Collapsed = false;
+        }
+
+        return any;
+    }
+
+    private static void ShowAll(TreeItem item, HashSet<string>? collapsed)
+    {
+        item.Visible = true;
+        if (item.GetCellMode(MapColumn) != TreeItem.TreeCellMode.Check)
+        {
+            return; // archivo
+        }
+
+        if (collapsed is not null)
+        {
+            item.Collapsed = collapsed.Contains(item.GetMetadata(MapColumn).AsString());
+        }
+
+        foreach (TreeItem child in item.GetChildren())
+        {
+            ShowAll(child, collapsed);
+        }
+    }
+
+    /// <summary>Ruta de cada carpeta y si está plegada.</summary>
+    private Dictionary<string, bool> CaptureCollapseState()
+    {
+        var state = new Dictionary<string, bool>(StringComparer.Ordinal);
+        TreeItem? root = _tree.GetRoot();
+        if (root is not null)
+        {
+            if (_collapsedBeforeFilter is not null)
+            {
+                // Con un filtro activo las carpetas están desplegadas a la fuerza: vale el plegado anterior.
+                CaptureFolders(root, state, _collapsedBeforeFilter);
+            }
+            else
+            {
+                CaptureFolders(root, state, null);
+            }
+        }
+
+        return state;
+    }
+
+    private static void CaptureFolders(TreeItem item, Dictionary<string, bool> state, HashSet<string>? collapsedOverride)
+    {
+        foreach (TreeItem child in item.GetChildren())
+        {
+            if (child.GetCellMode(MapColumn) != TreeItem.TreeCellMode.Check)
+            {
+                continue;
+            }
+
+            string path = child.GetMetadata(MapColumn).AsString();
+            state[path] = collapsedOverride?.Contains(path) ?? child.Collapsed;
+            CaptureFolders(child, state, collapsedOverride);
+        }
+    }
+
+    private static void SetCheckedRecursive(TreeItem item, bool value, bool visibleOnly)
+    {
+        if (visibleOnly && !item.Visible)
+        {
+            return;
+        }
+
         item.SetChecked(FileColumn, value);
         item.SetIndeterminate(FileColumn, false);
         foreach (TreeItem child in item.GetChildren())
         {
-            SetCheckedRecursive(child, value);
+            SetCheckedRecursive(child, value, visibleOnly);
         }
     }
 
     /// <summary>Marca la carpeta si todos sus hijos lo están, indeterminada si solo algunos.</summary>
-    private static void RefreshFolderState(TreeItem folder)
+    private static void RefreshFolderState(TreeItem folder, bool recurse = true)
     {
         if (folder.GetChildCount() == 0)
         {
@@ -192,7 +535,7 @@ public partial class FileTreeSelector : VBoxContainer
         bool anyPartial = false;
         foreach (TreeItem child in folder.GetChildren())
         {
-            if (child.GetChildCount() > 0)
+            if (recurse && child.GetChildCount() > 0)
             {
                 RefreshFolderState(child);
             }
@@ -249,8 +592,9 @@ public partial class FileTreeSelector : VBoxContainer
 
     private void UpdateSummary()
     {
-        int files = GetCheckedFiles().Count;
-        int folders = GetMapFolders().Count;
+        int files = CheckedFiles().Count;
+        int folders = MapFolders().Count;
+        _clear.Disabled = files == 0;
         _summary.AutoTranslateMode = AutoTranslateModeEnum.Disabled;
         _summary.Text = string.Format(
             System.Globalization.CultureInfo.InvariantCulture,

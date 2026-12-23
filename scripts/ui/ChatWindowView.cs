@@ -11,7 +11,7 @@ namespace ClaudeLiveMessenger.UI;
 /// </summary>
 public partial class ChatWindowView : VBoxContainer
 {
-    private const int MaxRenderedEntries = 200;
+    private const int MaxRenderedEntries = 120;
 
     private AvatarView _contactAvatar = null!;
     private Label _contactName = null!;
@@ -24,6 +24,8 @@ public partial class ChatWindowView : VBoxContainer
     private AiContactDefinition? _contact;
     private string _userDisplayName = string.Empty;
     private readonly List<(Label Label, ChatEntry Entry)> _headers = [];
+    private Label? _emptyHint;
+    private bool _scrollPending;
 
     /// <summary>"Copiar paquete" con el texto de la petición.</summary>
     public event Action<string>? CopyPackageRequested;
@@ -36,10 +38,18 @@ public partial class ChatWindowView : VBoxContainer
     /// <summary>Cancelar el envío por API en curso.</summary>
     public event Action? ApiCancelRequested;
 
+    /// <summary>El texto de la petición cambió (para actualizar el estimador de tokens mientras se escribe).</summary>
+    public event Action? RequestTextChanged;
+
     private Button _apiSend = null!;
     private bool _apiBusy;
 
     public string RequestText => _request.Text;
+
+    /// <summary>Nodos pintados en el hilo (burbujas y tarjetas). Acotado por <see cref="MaxRenderedEntries"/>.</summary>
+    internal int RenderedCount => _messages.GetChildCount();
+
+    internal const int MaxRendered = MaxRenderedEntries;
 
     public override void _Ready()
     {
@@ -97,6 +107,8 @@ public partial class ChatWindowView : VBoxContainer
             SizeFlagsHorizontal = SizeFlags.ExpandFill,
             WrapMode = TextEdit.LineWrappingMode.Boundary,
         };
+        _request.TextChanged += () => RequestTextChanged?.Invoke();
+        _request.GuiInput += OnRequestGuiInput;
         composerRow.AddChild(_request);
 
         var buttons = new VBoxContainer();
@@ -126,11 +138,40 @@ public partial class ChatWindowView : VBoxContainer
         buttons.AddChild(nudge);
     }
 
+    /// <summary>
+    /// Ctrl+Intro (Cmd+Intro en macOS) envía la petición: por API si el modo API está activado, o copiando el paquete.
+    /// </summary>
+    private void OnRequestGuiInput(InputEvent @event)
+    {
+        if (@event is not InputEventKey { Pressed: true, Echo: false } key
+            || key.Keycode is not (Key.Enter or Key.KpEnter)
+            || !key.IsCommandOrControlPressed())
+        {
+            return;
+        }
+
+        _request.AcceptEvent();
+        if (_apiSend.Visible)
+        {
+            if (!_apiBusy)
+            {
+                ApiSendRequested?.Invoke(_request.Text);
+            }
+        }
+        else
+        {
+            CopyPackageRequested?.Invoke(_request.Text);
+        }
+    }
+
+    /// <summary>Lleva el foco a la caja de petición.</summary>
+    public void FocusRequest() => _request.GrabFocus();
+
     public override void _Notification(int what)
     {
         if (what == NotificationTranslationChanged)
         {
-            _headers.RemoveAll(h => !IsInstanceValid(h.Label));
+            _headers.RemoveAll(h => !IsLive(h.Label));
             foreach ((Label label, ChatEntry entry) in _headers)
             {
                 label.Text = HeaderText(entry);
@@ -183,14 +224,29 @@ public partial class ChatWindowView : VBoxContainer
     {
         foreach (Node child in _messages.GetChildren())
         {
+            _messages.RemoveChild(child);
             child.QueueFree();
         }
 
         _headers.Clear();
+        _emptyHint = null;
         int start = Math.Max(0, entries.Count - MaxRenderedEntries);
         for (int i = start; i < entries.Count; i++)
         {
             _messages.AddChild(BuildEntry(entries[i]));
+        }
+
+        if (entries.Count == 0)
+        {
+            // Conversación vacía: guía de tres pasos en lugar de un panel en blanco.
+            _emptyHint = new Label
+            {
+                Text = "CHAT_EMPTY_HINT",
+                ThemeTypeVariation = WlmThemeFactory.MutedLabel,
+                AutowrapMode = TextServer.AutowrapMode.WordSmart,
+                SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            };
+            _messages.AddChild(_emptyHint);
         }
 
         ScrollToBottom();
@@ -199,16 +255,47 @@ public partial class ChatWindowView : VBoxContainer
     public void AddEntry(ChatEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        _messages.AddChild(BuildEntry(entry));
-        ScrollToBottom();
+        Append(BuildEntry(entry));
     }
 
     /// <summary>Inserta una tarjeta (p. ej. de parche) en el hilo.</summary>
-    public void AddCard(Control card)
+    public void AddCard(Control card) => Append(card);
+
+    private void Append(Control node)
     {
-        _messages.AddChild(card);
+        if (_emptyHint is not null)
+        {
+            _messages.RemoveChild(_emptyHint);
+            _emptyHint.QueueFree();
+            _emptyHint = null;
+        }
+
+        _messages.AddChild(node);
+        TrimOldest();
         ScrollToBottom();
     }
+
+    /// <summary>
+    /// Mantiene acotado el número de nodos del hilo. Antes solo se limitaba al recargar el historial, así que una
+    /// sesión larga acumulaba burbujas (y sus RichTextLabel) sin fin.
+    /// </summary>
+    private void TrimOldest()
+    {
+        int excess = _messages.GetChildCount() - MaxRenderedEntries;
+        for (int i = 0; i < excess; i++)
+        {
+            Node oldest = _messages.GetChild(0);
+            _messages.RemoveChild(oldest);
+            oldest.QueueFree();
+        }
+
+        if (excess > 0 || _headers.Count > MaxRenderedEntries * 2)
+        {
+            _headers.RemoveAll(h => !IsLive(h.Label));
+        }
+    }
+
+    private static bool IsLive(Label label) => IsInstanceValid(label) && !label.IsQueuedForDeletion();
 
     private Control BuildEntry(ChatEntry entry)
     {
@@ -316,12 +403,31 @@ public partial class ChatWindowView : VBoxContainer
         return panel;
     }
 
+    /// <summary>
+    /// Baja al final cuando el contenido ya está maquetado. Los RichTextLabel con FitContent tardan un fotograma
+    /// más en conocer su altura, por eso se esperan dos; varias llamadas seguidas se funden en una.
+    /// </summary>
     private async void ScrollToBottom()
     {
-        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-        if (IsInstanceValid(_scroll))
+        if (_scrollPending || !IsInsideTree())
         {
-            _scroll.ScrollVertical = (int)_scroll.GetVScrollBar().MaxValue;
+            return;
+        }
+
+        _scrollPending = true;
+        try
+        {
+            SceneTree tree = GetTree();
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (IsInstanceValid(this) && IsInstanceValid(_scroll) && _scroll.IsInsideTree())
+            {
+                _scroll.ScrollVertical = (int)_scroll.GetVScrollBar().MaxValue;
+            }
+        }
+        finally
+        {
+            _scrollPending = false;
         }
     }
 }

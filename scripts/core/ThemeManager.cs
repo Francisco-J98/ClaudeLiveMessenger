@@ -4,7 +4,7 @@ using Godot;
 namespace ClaudeLiveMessenger.Core;
 
 /// <summary>
-/// Temas intercambiables en caliente (sin reiniciar): Claro, Oscuro y Noche OLED.
+/// Temas intercambiables en caliente (sin reiniciar): Claro (Aero), Oscuro, Noche OLED y Windows XP.
 /// Carga <c>res://assets/themes/theme_wlm_&lt;id&gt;.tres</c> (editables en el editor de Godot) y, si no existen,
 /// los genera en memoria con <see cref="WlmThemeFactory"/>. Aplicar un tema es asignar el <see cref="Theme"/> a la raíz:
 /// Godot propaga el cambio y cada vista se repinta en <c>NotificationThemeChanged</c>.
@@ -42,7 +42,7 @@ public static class ThemeManager
         ThemeChanged?.Invoke(target);
     }
 
-    /// <summary>Regenera los tres .tres a partir de las paletas (argumento <c>--export-themes</c>).</summary>
+    /// <summary>Regenera los .tres a partir de las paletas (argumento <c>--export-themes</c>).</summary>
     public static IReadOnlyList<string> ExportAll()
     {
         var written = new List<string>();

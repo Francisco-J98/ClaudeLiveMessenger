@@ -19,6 +19,10 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
     private const int MaxPreviewContext = 3;
     private const int MaxPreviewLinesPerFile = 400;
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly UTF8Encoding Utf8Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>Las copias de seguridad de sesiones anteriores se borran pasado este tiempo.</summary>
+    public static readonly TimeSpan DefaultBackupRetention = TimeSpan.FromDays(7);
 
     private readonly Lock _gate = new();
     private int _busy;
@@ -63,7 +67,7 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
 
         if (Interlocked.Exchange(ref _busy, 1) == 1)
         {
-            return Fail(PatchFailureStage.Validation, "Ya hay un parche aplicándose.", null);
+            return Fail(PatchFailureStage.Validation, "Ya hay un parche aplicándose.", null) with { CanRetry = true };
         }
 
         try
@@ -85,11 +89,16 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
                     transaction.WriteBackups();
                     transaction.WriteAll();
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    transaction.Rollback();
-                    transaction.Dispose();
-                    return Fail(PatchFailureStage.Write, "Error al escribir: " + ex.Message, null);
+                    // Cualquier fallo a mitad de escritura (E/S, permisos, ruta no admitida…) deshace lo ya escrito.
+                    IReadOnlyList<string> unrestored = transaction.Rollback();
+                    if (unrestored.Count == 0)
+                    {
+                        transaction.Dispose();
+                    }
+
+                    return Fail(PatchFailureStage.Write, "Error al escribir: " + ex.Message + RestoreWarning(unrestored, transaction), null);
                 }
             }
 
@@ -109,14 +118,26 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
 
                 if (!build.Success)
                 {
+                    IReadOnlyList<string> unrestored;
                     lock (_gate)
                     {
-                        transaction.Rollback();
-                        transaction.Dispose();
+                        unrestored = transaction.Rollback();
+                        if (unrestored.Count == 0)
+                        {
+                            transaction.Dispose();
+                        }
+                    }
+
+                    if (unrestored.Count > 0)
+                    {
+                        // Un archivo bloqueado (antivirus, compilador aún cerrándose) impidió restaurarlo: se dice
+                        // con claridad y se conservan las copias .bak en lugar de afirmar que todo se restauró.
+                        Log(AuditLevel.Error, "build", plan, "rollback-incomplete", string.Join(',', unrestored));
+                        return Fail(PatchFailureStage.Build, "La compilación falló." + RestoreWarning(unrestored, transaction), build);
                     }
 
                     Log(AuditLevel.Error, "build", plan, "rolled-back", build.Summary);
-                    return Fail(PatchFailureStage.Build, "La compilación falló: se restauraron todos los archivos.", build);
+                    return Fail(PatchFailureStage.Build, "La compilación falló: se restauraron todos los archivos.", build) with { CanRetry = true };
                 }
 
                 Log(AuditLevel.Info, "build", plan, "ok", null);
@@ -137,6 +158,50 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
         }
     }
 
+    /// <summary>
+    /// Borra las carpetas de copias de seguridad más antiguas que <paramref name="maxAge"/> (las de sesiones
+    /// anteriores, cuyo "Deshacer" ya no existe). Devuelve cuántas se borraron. Nunca lanza.
+    /// </summary>
+    public int PurgeStaleBackups(TimeSpan maxAge)
+    {
+        int removed = 0;
+        try
+        {
+            if (!Directory.Exists(BackupRoot))
+            {
+                return 0;
+            }
+
+            DateTime limit = DateTime.UtcNow - maxAge;
+            foreach (string directory in Directory.EnumerateDirectories(BackupRoot))
+            {
+                try
+                {
+                    if (Directory.GetLastWriteTimeUtc(directory) < limit)
+                    {
+                        Directory.Delete(directory, recursive: true);
+                        removed++;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // En uso o sin permisos: se intentará en el próximo arranque.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Sin acceso al directorio temporal: no es crítico.
+        }
+
+        return removed;
+    }
+
+    private static string RestoreWarning(IReadOnlyList<string> unrestored, PatchTransaction transaction) =>
+        unrestored.Count == 0
+            ? string.Empty
+            : $" ATENCIÓN: no se pudieron restaurar {string.Join(", ", unrestored)}. Sus copias originales están en '{transaction.BackupDirectory}'.";
+
     private (FilePatchPreview Preview, PreparedFile? File) PrepareFile(string root, FilePatch patch)
     {
         if (!PathGuard.TryResolveInsideRoot(root, patch.RelativePath, out string fullPath, out PathRejection rejection))
@@ -145,8 +210,27 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
             return (Error($"Ruta rechazada ({rejection})."), null);
         }
 
-        bool exists = File.Exists(fullPath);
-        byte[]? originalBytes = exists ? File.ReadAllBytes(fullPath) : null;
+        if (patch.ParseError is not null)
+        {
+            return (Error(patch.ParseError), null);
+        }
+
+        byte[]? originalBytes;
+        try
+        {
+            originalBytes = File.Exists(fullPath) ? File.ReadAllBytes(fullPath) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (Error("No se pudo leer el archivo: " + ex.Message), null);
+        }
+
+        if (originalBytes is not null && patch.Operation != PatchOperation.Delete && !IsPatchableText(originalBytes))
+        {
+            // Decodificar como UTF-8 un archivo binario, UTF-16 o ANSI y volver a escribirlo destruiría todos
+            // sus caracteres no ASCII sin avisar.
+            return (Error("El archivo no es texto UTF-8 (binario u otra codificación): no se puede parchear sin dañarlo."), null);
+        }
 
         switch (patch.Operation)
         {
@@ -357,6 +441,25 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
         return text.Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 
+    /// <summary>Texto UTF-8 válido y sin bytes nulos (los nulos delatan binarios y UTF-16).</summary>
+    internal static bool IsPatchableText(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Contains((byte)0))
+        {
+            return false;
+        }
+
+        try
+        {
+            Utf8Strict.GetCharCount(bytes);
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            return false;
+        }
+    }
+
     private static string? FindStaleFile(IReadOnlyList<PreparedFile> prepared)
     {
         foreach (PreparedFile file in prepared)
@@ -397,8 +500,9 @@ public sealed class AtomicDiffPatcher(AuditLogger? audit = null)
 public sealed class PatchTransaction : IDisposable
 {
     private readonly string _root;
-    private readonly IReadOnlyList<PreparedFile> _files;
+    private IReadOnlyList<PreparedFile> _files;
     private readonly List<string> _createdDirectories = [];
+    private bool _disposed;
     private readonly List<PreparedFile> _written = [];
     private bool _undone;
 
@@ -422,6 +526,12 @@ public sealed class PatchTransaction : IDisposable
             return false;
         }
 
+        if (_disposed)
+        {
+            error = "Las copias de seguridad de este parche ya no están disponibles.";
+            return false;
+        }
+
         foreach (PreparedFile file in _files)
         {
             bool exists = File.Exists(file.FullPath);
@@ -437,7 +547,13 @@ public sealed class PatchTransaction : IDisposable
 
         _written.Clear();
         _written.AddRange(_files);
-        Rollback();
+        IReadOnlyList<string> unrestored = Rollback();
+        if (unrestored.Count > 0)
+        {
+            error = $"No se pudieron restaurar: {string.Join(", ", unrestored)}. Las copias originales siguen en '{BackupDirectory}'.";
+            return false;
+        }
+
         _undone = true;
         error = null;
         return true;
@@ -445,6 +561,14 @@ public sealed class PatchTransaction : IDisposable
 
     public void Dispose()
     {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _files = []; // suelta el contenido original y parcheado de cada archivo
+        _written.Clear();
         try
         {
             if (Directory.Exists(BackupDirectory))
@@ -452,9 +576,9 @@ public sealed class PatchTransaction : IDisposable
                 Directory.Delete(BackupDirectory, recursive: true);
             }
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Las copias quedan en el directorio temporal; no es crítico.
+            // Las copias quedan en el directorio temporal (se purgan en un arranque posterior); no es crítico.
         }
     }
 
@@ -491,23 +615,19 @@ public sealed class PatchTransaction : IDisposable
         }
     }
 
-    /// <summary>Devuelve cada archivo escrito a su contenido original (o lo borra si era nuevo).</summary>
-    internal void Rollback()
+    /// <summary>
+    /// Devuelve cada archivo escrito a su contenido original (o lo borra si era nuevo). Es "mejor esfuerzo": un
+    /// archivo que no se pueda restaurar no impide restaurar los demás. Devuelve las rutas que quedaron sin restaurar.
+    /// </summary>
+    internal IReadOnlyList<string> Rollback()
     {
+        List<string>? failed = null;
         for (int i = _written.Count - 1; i >= 0; i--)
         {
             PreparedFile file = _written[i];
-            if (file.OriginalBytes is null)
+            if (!TryRestore(file))
             {
-                if (File.Exists(file.FullPath))
-                {
-                    File.Delete(file.FullPath);
-                }
-            }
-            else
-            {
-                EnsureDirectory(Path.GetDirectoryName(file.FullPath)!);
-                WriteAtomic(file.FullPath, file.OriginalBytes);
+                (failed ??= []).Add(file.RelativePath);
             }
         }
 
@@ -516,13 +636,56 @@ public sealed class PatchTransaction : IDisposable
         for (int i = _createdDirectories.Count - 1; i >= 0; i--)
         {
             string directory = _createdDirectories[i];
-            if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+            try
             {
-                Directory.Delete(directory);
+                if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+                {
+                    Directory.Delete(directory);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Una carpeta vacía de más no afecta al proyecto.
             }
         }
 
         _createdDirectories.Clear();
+        return failed ?? (IReadOnlyList<string>)[];
+    }
+
+    /// <summary>Restaura un archivo con reintentos breves (bloqueos transitorios del antivirus o del compilador).</summary>
+    private bool TryRestore(PreparedFile file)
+    {
+        const int attempts = 4;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (file.OriginalBytes is null)
+                {
+                    if (File.Exists(file.FullPath))
+                    {
+                        File.Delete(file.FullPath);
+                    }
+                }
+                else
+                {
+                    EnsureDirectory(Path.GetDirectoryName(file.FullPath)!);
+                    WriteAtomic(file.FullPath, file.OriginalBytes);
+                }
+
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == attempts)
+                {
+                    return false;
+                }
+
+                Thread.Sleep(60 * attempt);
+            }
+        }
     }
 
     private void EnsureDirectory(string directory)

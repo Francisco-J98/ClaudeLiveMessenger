@@ -72,6 +72,17 @@ public static class JsonConfigLoader
         ArgumentException.ThrowIfNullOrWhiteSpace(absolutePath);
         ArgumentNullException.ThrowIfNull(typeInfo);
 
+        SaveBytesAtomic(absolutePath, JsonSerializer.SerializeToUtf8Bytes(value, typeInfo));
+    }
+
+    /// <summary>
+    /// Escribe <paramref name="content"/> de forma atómica (temporal en el mismo directorio + <c>File.Move</c>).
+    /// Permite serializar bajo un bloqueo y escribir en disco fuera de él.
+    /// </summary>
+    public static void SaveBytesAtomic(string absolutePath, ReadOnlySpan<byte> content)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(absolutePath);
+
         string fullPath = Path.GetFullPath(absolutePath);
         string directory = Path.GetDirectoryName(fullPath)
             ?? throw new ArgumentException("La ruta no tiene directorio.", nameof(absolutePath));
@@ -82,7 +93,7 @@ public static class JsonConfigLoader
         {
             using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
-                JsonSerializer.Serialize(stream, value, typeInfo);
+                stream.Write(content);
                 stream.Flush(flushToDisk: true);
             }
 

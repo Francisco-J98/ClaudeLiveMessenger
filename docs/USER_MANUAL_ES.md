@@ -7,7 +7,7 @@ Versión 0.1.0 · Windows y Linux · [English](USER_MANUAL_EN.md) · [Français]
 1. [Qué es y cómo trabaja con Claude Pro](#1-qué-es-y-cómo-trabaja-con-claude-pro)
 2. [Instalación](#2-instalación)
 3. [Configuración inicial](#3-configuración-inicial)
-4. [La ventana principal](#4-la-ventana-principal)
+4. [Las dos ventanas](#4-las-dos-ventanas)
 5. [Conectar una carpeta local](#5-conectar-una-carpeta-local)
 6. [El flujo de ahorro de tokens](#6-el-flujo-de-ahorro-de-tokens)
 7. [Sesiones largas: mapa en el Proyecto y reinicio con resumen](#7-sesiones-largas-mapa-en-el-proyecto-y-reinicio-con-resumen)
@@ -19,6 +19,7 @@ Versión 0.1.0 · Windows y Linux · [English](USER_MANUAL_EN.md) · [Français]
 13. [Personalizar contactos IA](#13-personalizar-contactos-ia)
 14. [Resolución de errores frecuentes](#14-resolución-de-errores-frecuentes)
 15. [Modo API opcional (de pago)](#15-modo-api-opcional-de-pago)
+16. [Atajos, filtro de archivos y recuperación de errores](#16-atajos-filtro-de-archivos-y-recuperación-de-errores)
 
 ---
 
@@ -91,33 +92,47 @@ copia ese archivo completo a tu carpeta de usuario y edítalo con la app cerrada
 
 El tema, el idioma, el último proyecto y los archivos marcados se guardan solos en `workspace_state.json`.
 
-## 4. La ventana principal
+## 4. Las dos ventanas
 
-![Ventana principal](screenshots/01-contactos.png)
+Como en Messenger, hay dos ventanas: la **lista de contactos**, que es la ventana principal, y la **ventana de
+conversación**, que se abre al pulsar un contacto o cuando llega un mensaje (por ejemplo al conectar una carpeta).
+Cerrar la conversación solo la oculta; cerrar la lista de contactos cierra la aplicación.
 
-**Barra de herramientas**
+> Las capturas 01 a 11 de este manual son de la versión anterior, de una sola ventana. Los botones y los textos son
+> los mismos; solo cambia su reparto entre las dos ventanas.
+
+### Lista de contactos
+
+![Lista de contactos](screenshots/12-lista-contactos-msn.png)
+
+- **Cabecera:** tu avatar, tu estado (*Conectado*, *Programando*, *Ausente*) y la carpeta activa como mensaje
+  personal. Sigue a la vista en las tres pestañas.
+- **Conectar directorio local** (Ctrl+O) y **Conectar GitHub** (Ctrl+G).
+- **Contactos:** el grupo plegable **Contactos IA**: *Claude Opus - Arquitecto* (diseño y cambios), *Claude Opus -
+  Revisor Zero-GC* (rendimiento y seguridad) y *Claude Sonnet - Pruebas* (tests xUnit). Cada uno añade su propio
+  System Prompt al paquete. Un clic abre su conversación.
+- **Archivos:** el árbol del proyecto con casillas.
+- **Claude:** tu plan, accesos a claude.ai y tus Proyectos.
+- **Pie:** selectores de **tema** e **idioma**.
+
+### Ventana de conversación
+
+![Ventana de conversación](screenshots/13-ventana-conversacion.png)
 
 | Botón | Qué hace |
 |---|---|
-| **Conectar directorio local** | Elige la carpeta del proyecto y la indexa |
-| **Conectar GitHub** | Abre el diálogo de commit, push y Pull Request |
 | **Copiar paquete Claude Pro** | Empaqueta contexto + petición en el portapapeles y abre Claude |
 | **Pegar respuesta y parchear** | Lee la respuesta de Claude y muestra la vista previa de cambios |
 | **Compilar proyecto (dotnet build)** | Compila el proyecto conectado |
 | **Reiniciar chat (heredar resumen)** | Empieza un chat nuevo llevándote un resumen del actual |
 
-**Pestañas de la izquierda**
+Debajo están la conversación con el contacto (su avatar arriba a la derecha y el tuyo abajo), la caja de petición,
+**Copiar paquete** y **Zumbido**. El Zumbido sacude la ventana entera, como el original; en Wayland, donde el sistema
+no deja mover ventanas, sacude su contenido.
 
-- **Contactos:** tu avatar, tu estado (*Conectado*, *Programando*, *Ausente*), la carpeta activa como mensaje
-  personal y los **Contactos IA**: *Claude Opus - Arquitecto* (diseño y cambios), *Claude Opus - Revisor Zero-GC*
-  (rendimiento y seguridad) y *Claude Sonnet - Pruebas* (tests xUnit). Cada uno añade su propio System Prompt al paquete.
-- **Archivos:** el árbol del proyecto con casillas.
-- **Claude:** tu plan, accesos a claude.ai y tus Proyectos.
+**Barra de estado:** semáforo y tokens estimados, porcentaje de ahorro, archivos completos y archivos del mapa.
 
-**Derecha:** la conversación con el contacto elegido, la caja de petición, **Copiar paquete** y **Zumbido**.
-
-**Barra de estado:** semáforo y tokens estimados, porcentaje de ahorro, archivos completos y archivos del mapa, y
-los selectores de **tema** e **idioma**.
+Los atajos de cada botón funcionan en la ventana que lo contiene.
 
 ## 5. Conectar una carpeta local
 
@@ -300,7 +315,11 @@ una compilación y al aplicar un parche, para que puedas mirar otra cosa mientra
 
 En la barra de estado, abajo a la derecha:
 
-- **Tema:** *Claro* (WLM Classic Daylight), *Oscuro* (Dark Slate, acentos cian) y *Noche OLED* (negro puro, acentos
+- **Tema Windows XP:** el aspecto de MSN Messenger 7 con el estilo Luna: fondo azul lavanda, esquinas casi rectas,
+  bordes gris azulado y resaltado naranja al pasar el ratón.
+
+  ![Tema Windows XP](screenshots/15-tema-xp-conversacion.png)
+- **Tema:** *Claro (Aero)* (WLM Classic Daylight), *Oscuro* (Dark Slate, acentos cian) y *Noche OLED* (negro puro, acentos
   ámbar para trabajar de noche). Cambia al instante, sin reiniciar.
 - **Idioma:** Español, English y Français. También al instante.
 
@@ -417,3 +436,39 @@ Cada contacto indica su modelo en `api_model` (`system_prompts.json`): los dos O
 | *Claude ha rechazado la petición…* | Filtro de seguridad | Reformula la petición o usa el flujo Pro |
 | *La respuesta llegó al límite de tokens…* | `max_tokens` corto | Súbelo o pide cambios más pequeños |
 | *base_url debe ser HTTPS…* | `base_url` apunta a HTTP | Vuelve a `https://api.anthropic.com` |
+
+---
+
+## 16. Atajos, filtro de archivos y recuperación de errores
+
+### Atajos de teclado
+
+| Atajo | Acción |
+|---|---|
+| Ctrl+O | Conectar directorio local |
+| Ctrl+G | Conectar GitHub |
+| Ctrl+Mayús+C | Copiar paquete Claude Pro |
+| Ctrl+Mayús+V | Pegar respuesta y parchear |
+| Ctrl+B | Compilar proyecto |
+| F5 | Actualizar la lista de archivos |
+| Ctrl+Intro (en el cuadro de la petición) | Copiar el paquete, o enviarlo por API si el modo API está activo |
+
+En macOS usa Cmd en lugar de Ctrl.
+
+### Pestaña Archivos
+
+- **Filtrar por nombre o ruta:** escribe parte del nombre y solo quedan a la vista los archivos que coinciden, con
+  sus carpetas desplegadas. El filtro no cambia ninguna marca; al borrarlo, las carpetas vuelven a como estaban.
+- **Desmarcar todo:** quita la marca de todos los archivos. Las carpetas del mapa no cambian.
+- **Actualizar (F5):** vuelve a leer la carpeta si has creado, borrado o cambiado archivos fuera de la aplicación.
+  Tus marcas y las carpetas desplegadas se conservan.
+
+### Si algo sale mal al parchear
+
+| Qué ves | Qué ha pasado | Qué hacer |
+|---|---|---|
+| *Bloque SEARCH/REPLACE sin cerrar… la respuesta está cortada* | Copiaste la respuesta antes de que Claude terminara, o Claude llegó a su límite | Pide a Claude que continúe o que repita el cambio y copia la respuesta entera. No se ha escrito nada |
+| La compilación falla y **Aplicar todo** sigue activo | Los archivos se han restaurado | Envía el error a Claude, o desmarca *Compilar después* y vuelve a aplicar si el fallo no tiene que ver con el parche |
+| *El archivo no es texto UTF-8…* | El archivo es binario o usa otra codificación | Conviértelo a UTF-8 o edítalo a mano |
+| *Espera a que termine la operación en curso…* | Hay una compilación, un parche o una respuesta de la API en marcha | Espera a que termine (o cancela el envío por API) antes de cambiar de contacto o de proyecto |
+| *ATENCIÓN: no se pudieron restaurar…* | El disco o un antivirus bloqueó la escritura durante la reversión | El mensaje indica la carpeta donde siguen las copias originales; cópialas encima a mano |

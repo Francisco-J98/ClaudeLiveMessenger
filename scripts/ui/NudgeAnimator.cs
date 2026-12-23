@@ -13,6 +13,8 @@ public partial class NudgeAnimator : Node
 
     private AudioStreamPlayer? _player;
     private Tween? _tween;
+    private Vector2I? _windowOrigin;
+    private Window? _shaking;
 
     public bool PlaySound { get; set; } = true;
 
@@ -20,6 +22,51 @@ public partial class NudgeAnimator : Node
     {
         _player = new AudioStreamPlayer { Stream = BuildChime(), VolumeDb = -6f };
         AddChild(_player);
+    }
+
+    /// <summary>
+    /// Sacude la ventana de conversación entera, como el Zumbido original. Si la ventana está incrustada, oculta o el
+    /// sistema no deja moverla (Wayland), sacude su contenido.
+    /// </summary>
+    public void Nudge(Window window, Control content)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+        ArgumentNullException.ThrowIfNull(content);
+        bool movable = window.Visible && !window.IsEmbedded() && window.Mode == Window.ModeEnum.Windowed
+            && !DisplayServer.GetName().Equals("wayland", StringComparison.OrdinalIgnoreCase);
+        if (!movable)
+        {
+            Nudge(content);
+            return;
+        }
+
+        _tween?.Kill();
+        if (_windowOrigin is Vector2I pending && _shaking == window)
+        {
+            window.Position = pending; // un Zumbido anterior quedó a medias: se parte de la posición real
+        }
+
+        Vector2I origin = window.Position;
+        _windowOrigin = origin;
+        _shaking = window;
+        _tween = window.CreateTween();
+        int[] offsets = [10, -9, 7, -6, 4, -3, 2, 0];
+        for (int i = 0; i < offsets.Length; i++)
+        {
+            int y = offsets[i] == 0 ? 0 : (i % 2 == 0 ? 2 : -2);
+            _tween.TweenProperty(window, "position", origin + new Vector2I(offsets[i], y), 0.035f);
+        }
+
+        _tween.TweenCallback(Callable.From(() => { _windowOrigin = null; }));
+        if (PlaySound)
+        {
+            _player?.Play();
+        }
+
+        if (!window.HasFocus())
+        {
+            window.RequestAttention();
+        }
     }
 
     public void Nudge(Control target)

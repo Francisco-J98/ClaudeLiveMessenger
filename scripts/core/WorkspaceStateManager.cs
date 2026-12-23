@@ -65,7 +65,7 @@ public sealed class WorkspaceStateManager(string stateFilePath)
     public const string DefaultLocale = "es_ES";
     public const int MaxRecentProjects = 10;
 
-    public static readonly IReadOnlyList<string> SupportedThemes = ["light", "dark", "night"];
+    public static readonly IReadOnlyList<string> SupportedThemes = ["light", "dark", "night", "xp"];
     public static readonly IReadOnlyList<string> SupportedLocales = ["es_ES", "en", "fr"];
     public static readonly IReadOnlyList<string> SupportedUserStatuses = ["online", "coding", "away"];
 

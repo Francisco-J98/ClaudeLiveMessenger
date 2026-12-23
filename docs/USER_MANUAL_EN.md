@@ -10,7 +10,7 @@ Version 0.1.0 · Windows and Linux · [Español](USER_MANUAL_ES.md) · [Françai
 1. [What it is and how it works with Claude Pro](#1-what-it-is-and-how-it-works-with-claude-pro)
 2. [Installation](#2-installation)
 3. [Initial setup](#3-initial-setup)
-4. [The main window](#4-the-main-window)
+4. [The two windows](#4-the-two-windows)
 5. [Connecting a local folder](#5-connecting-a-local-folder)
 6. [The token-saving workflow](#6-the-token-saving-workflow)
 7. [Long sessions: map in the Project and reset with summary](#7-long-sessions-map-in-the-project-and-reset-with-summary)
@@ -22,6 +22,7 @@ Version 0.1.0 · Windows and Linux · [Español](USER_MANUAL_ES.md) · [Françai
 13. [Customizing AI contacts](#13-customizing-ai-contacts)
 14. [Troubleshooting](#14-troubleshooting)
 15. [Optional API mode (paid)](#15-optional-api-mode-paid)
+16. [Shortcuts, file filter and error recovery](#16-shortcuts-file-filter-and-error-recovery)
 
 ---
 
@@ -93,33 +94,47 @@ something, copy that whole file into your user folder and edit it while the app 
 
 Theme, language, last project and checked files are saved automatically in `workspace_state.json`.
 
-## 4. The main window
+## 4. The two windows
 
-![Main window](screenshots/01-contactos.png)
+As in Messenger, there are two windows: the **contact list**, which is the main window, and the **conversation
+window**, which opens when you click a contact or when a message arrives (for instance after connecting a folder).
+Closing the conversation only hides it; closing the contact list quits the application.
 
-**Toolbar**
+> Screenshots 01 to 11 in this manual come from the previous single-window version. Buttons and texts are the same;
+> only their distribution between the two windows changed.
+
+### Contact list
+
+![Contact list](screenshots/12-lista-contactos-msn.png)
+
+- **Header:** your avatar, your status (*Online*, *Coding*, *Away*) and the active folder as personal message. It
+  stays visible on all three tabs.
+- **Connect local folder** (Ctrl+O) and **Connect GitHub** (Ctrl+G).
+- **Contacts:** the collapsible **AI contacts** group: *Claude Opus - Architect* (design and changes), *Claude Opus -
+  Zero-GC Reviewer* (performance and security) and *Claude Sonnet - Tests* (xUnit tests). Each one adds its own
+  System Prompt to the package. One click opens its conversation.
+- **Files:** the project tree with checkboxes.
+- **Claude:** your plan, claude.ai shortcuts and your Projects.
+- **Footer:** the **Theme** and **Language** selectors.
+
+### Conversation window
+
+![Conversation window](screenshots/13-ventana-conversacion.png)
 
 | Button | What it does |
 |---|---|
-| **Connect local folder** | Pick the project folder and index it |
-| **Connect GitHub** | Open the commit, push and Pull Request dialog |
 | **Copy Claude Pro package** | Put context + request on the clipboard and open Claude |
 | **Paste reply and patch** | Read Claude's reply and preview the changes |
 | **Build project (dotnet build)** | Build the connected project |
 | **Reset chat (carry summary)** | Start a new chat carrying a summary of the current one |
 
-**Left tabs**
+Below are the conversation with the contact (their avatar top right, yours bottom right), the request box, **Copy
+package** and **Nudge**. The Nudge shakes the whole window, like the original; on Wayland, where the system does not
+let applications move windows, it shakes the content.
 
-- **Contacts:** your avatar, your status (*Online*, *Coding*, *Away*), the active folder as personal message, and
-  the **AI contacts**: *Claude Opus - Architect* (design and changes), *Claude Opus - Zero-GC Reviewer* (performance
-  and security) and *Claude Sonnet - Tests* (xUnit tests). Each one adds its own System Prompt to the package.
-- **Files:** the project tree with checkboxes.
-- **Claude:** your plan, claude.ai shortcuts and your Projects.
+**Status bar:** traffic light and estimated tokens, savings percentage, full files and map files.
 
-**Right:** the conversation with the selected contact, the request box, **Copy package** and **Nudge**.
-
-**Status bar:** traffic light and estimated tokens, savings percentage, full files and map files, plus the **Theme**
-and **Language** selectors.
+Each button's shortcut works in the window that contains it.
 
 ## 5. Connecting a local folder
 
@@ -302,7 +317,11 @@ when a build finishes and when a patch is applied, so you can look elsewhere whi
 
 In the status bar, bottom right:
 
-- **Theme:** *Light* (WLM Classic Daylight), *Dark* (Dark Slate, cyan accents) and *OLED night* (pure black, amber
+- **Windows XP theme:** the look of MSN Messenger 7 with the Luna style: lavender blue background, nearly square
+  corners, blue-grey borders and an orange highlight on hover.
+
+  ![Windows XP theme](screenshots/15-tema-xp-conversacion.png)
+- **Theme:** *Light (Aero)* (WLM Classic Daylight), *Dark* (Dark Slate, cyan accents) and *OLED night* (pure black, amber
   accents for night work). Switches instantly, no restart.
 - **Language:** Español, English and Français. Also instant.
 
@@ -420,3 +439,39 @@ Each contact names its model in `api_model` (`system_prompts.json`): both Opus c
 | *Claude declined the request…* | Safety filter | Rephrase the request or use the Pro workflow |
 | *The reply hit the token limit…* | `max_tokens` too low | Raise it or ask for smaller changes |
 | *base_url must be HTTPS…* | `base_url` points to HTTP | Set it back to `https://api.anthropic.com` |
+
+---
+
+## 16. Shortcuts, file filter and error recovery
+
+### Keyboard shortcuts
+
+| Shortcut | Action |
+|---|---|
+| Ctrl+O | Connect local folder |
+| Ctrl+G | Connect GitHub |
+| Ctrl+Shift+C | Copy Claude Pro package |
+| Ctrl+Shift+V | Paste reply and patch |
+| Ctrl+B | Build project |
+| F5 | Refresh the file list |
+| Ctrl+Enter (in the request box) | Copy the package, or send it through the API when API mode is on |
+
+On macOS use Cmd instead of Ctrl.
+
+### Files tab
+
+- **Filter by name or path:** type part of a name and only matching files stay visible, with their folders
+  expanded. The filter never changes a checkbox; clearing it puts the folders back as they were.
+- **Uncheck all:** unchecks every file. Map folders are left as they are.
+- **Refresh (F5):** re-reads the folder after you add, delete or change files outside the application. Your
+  checkboxes and expanded folders are kept.
+
+### When patching goes wrong
+
+| What you see | What happened | What to do |
+|---|---|---|
+| *Bloque SEARCH/REPLACE sin cerrar… la respuesta está cortada* (patch engine messages are in Spanish) | You copied the reply before Claude finished, or Claude hit its limit | Ask Claude to continue or repeat the change and copy the whole reply. Nothing was written |
+| The build fails and **Apply all** is still enabled | The files were restored | Send the error to Claude, or untick *Build afterwards* and apply again if the failure is unrelated to the patch |
+| *El archivo no es texto UTF-8…* | The file is binary or uses another encoding | Convert it to UTF-8 or edit it by hand |
+| *Wait for the current operation to finish…* | A build, a patch or an API reply is in progress | Wait for it (or cancel the API send) before switching contact or project |
+| *ATENCIÓN: no se pudieron restaurar…* | The disk or an antivirus blocked the write during rollback | The message names the folder that still holds the original copies; copy them back by hand |

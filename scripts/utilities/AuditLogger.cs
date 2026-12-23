@@ -63,6 +63,9 @@ public sealed class AuditLogger : IDisposable
 
     public string FilePath => _path;
 
+    /// <summary>Entradas que no pudieron escribirse por errores de E/S (diagnóstico).</summary>
+    public int FailedWrites { get; private set; }
+
     public void Info(string category, string action, string target, string outcome, string? details = null) =>
         Write(AuditLevel.Info, category, action, target, outcome, details);
 
@@ -79,35 +82,50 @@ public sealed class AuditLogger : IDisposable
 
         lock (_gate)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            _buffer.ResetWrittenCount();
-            _writer.Reset(_buffer);
-            _writer.WriteStartObject();
-            _writer.WriteString("ts"u8, DateTimeOffset.UtcNow);
-            _writer.WriteString("level"u8, LevelName(level));
-            _writer.WriteString("category"u8, category);
-            _writer.WriteString("action"u8, action);
-            _writer.WriteString("target"u8, Redact(target ?? string.Empty));
-            _writer.WriteString("outcome"u8, outcome ?? string.Empty);
-            if (details is not null)
+            if (_disposed)
             {
-                _writer.WriteString("details"u8, Redact(details));
+                // Una operación en segundo plano puede terminar después de cerrar la app: se ignora.
+                return;
             }
 
-            _writer.WriteEndObject();
-            _writer.Flush();
-
-            FileStream stream = EnsureStream();
-            if (stream.Length + _buffer.WrittenCount + 1 > _maxBytes && stream.Length > 0)
+            try
             {
-                Rotate();
-                stream = EnsureStream();
-            }
+                _buffer.ResetWrittenCount();
+                _writer.Reset(_buffer);
+                _writer.WriteStartObject();
+                _writer.WriteString("ts"u8, DateTimeOffset.UtcNow);
+                _writer.WriteString("level"u8, LevelName(level));
+                _writer.WriteString("category"u8, category);
+                _writer.WriteString("action"u8, action);
+                _writer.WriteString("target"u8, Redact(target ?? string.Empty));
+                _writer.WriteString("outcome"u8, outcome ?? string.Empty);
+                if (details is not null)
+                {
+                    _writer.WriteString("details"u8, Redact(details));
+                }
 
-            stream.Write(_buffer.WrittenSpan);
-            stream.WriteByte((byte)'\n');
-            stream.Flush();
+                _writer.WriteEndObject();
+                _writer.Flush();
+
+                FileStream stream = EnsureStream();
+                if (stream.Length + _buffer.WrittenCount + 1 > _maxBytes && stream.Length > 0)
+                {
+                    Rotate();
+                    stream = EnsureStream();
+                }
+
+                stream.Write(_buffer.WrittenSpan);
+                stream.WriteByte((byte)'\n');
+                stream.Flush();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // El registro nunca debe interrumpir la operación auditada (disco lleno, archivo bloqueado…):
+                // un fallo aquí, entre escribir un parche y compilarlo, dejaría los archivos sin rollback.
+                FailedWrites++;
+                _stream?.Dispose();
+                _stream = null;
+            }
         }
     }
 

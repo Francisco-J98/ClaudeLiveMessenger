@@ -60,8 +60,9 @@ public static class FormatHelperZeroAlloc
         {
             ok = tokens.TryFormat(rest, out written, default, Invariant);
         }
-        else if (tokens < 1_000_000)
+        else if (tokens < 999_950)
         {
+            // A partir de 999 950 el redondeo a un decimal daría "1000k": pasa a millones.
             ok = TryFormatScaled(tokens / 1_000d, 'k', rest, out written);
         }
         else

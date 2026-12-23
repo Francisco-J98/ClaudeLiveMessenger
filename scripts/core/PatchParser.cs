@@ -62,7 +62,16 @@ public static class PatchParser
                 else
                 {
                     FilePatch patch = GetOrAdd(path, search.Length == 0 ? PatchOperation.Create : PatchOperation.Modify);
-                    patch.Hunks.Add(new PatchHunk(search, replace));
+                    if (closed)
+                    {
+                        patch.Hunks.Add(new PatchHunk(search, replace));
+                    }
+                    else
+                    {
+                        // Respuesta cortada (límite de tokens o copia parcial): aplicar un REPLACE a medias
+                        // escribiría código truncado. El archivo queda marcado como inválido.
+                        patch.ParseError ??= $"Bloque SEARCH/REPLACE sin cerrar (línea {i + 1}): la respuesta está cortada.";
+                    }
                 }
 
                 i = end;

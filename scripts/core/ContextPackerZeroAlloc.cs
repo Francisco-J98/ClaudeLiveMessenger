@@ -99,6 +99,14 @@ public sealed class ContextPackerZeroAlloc : IDisposable
     private readonly PooledCharBuffer _output = new(64 * 1024);
     private readonly PooledCharBuffer _file = new(64 * 1024);
     private readonly PooledCharBuffer _scratch = new(1024);
+    private readonly PooledCharBuffer _signature = new(4 * 1024);
+
+    // Caché de firmas por archivo. El estimador en tiempo real y la huella del mapa recorren todos los .cs en cada
+    // clic o pulsación; sin caché eso es leer, decodificar y analizar el proyecto entero cada vez. Una entrada vale
+    // mientras el archivo conserve tamaño y fecha de modificación (se comprueban en disco en cada pasada).
+    private readonly Dictionary<string, CachedSignature> _signatureCache = new(ProjectIndexer.PathComparer);
+    private string? _signatureCacheRoot;
+    private int _signatureGeneration;
     private byte[] _bytes = ArrayPool<byte>.Shared.Rent(64 * 1024);
     private bool _disposed;
 
@@ -177,6 +185,8 @@ public sealed class ContextPackerZeroAlloc : IDisposable
             _output.Dispose();
             _file.Dispose();
             _scratch.Dispose();
+            _signature.Dispose();
+            _signatureCache.Clear();
             ArrayPool<byte>.Shared.Return(_bytes);
             _bytes = [];
         }
@@ -295,10 +305,22 @@ public sealed class ContextPackerZeroAlloc : IDisposable
         }
     }
 
+    /// <summary>Firmas cacheadas servidas desde memoria en la última pasada (diagnóstico y tests).</summary>
+    internal int LastSignatureCacheHits { get; private set; }
+
     /// <summary>Añade el mapa de firmas de los .cs indexados (filtrados por carpeta) a <see cref="_output"/>.</summary>
     private int AppendSignatureMap(ProjectIndex index, string[] folders, List<PackSkippedFile>? skipped)
     {
+        if (!ProjectIndexer.PathComparer.Equals(_signatureCacheRoot, index.Root))
+        {
+            _signatureCache.Clear();
+            _signatureCacheRoot = index.Root;
+        }
+
+        int generation = ++_signatureGeneration;
         int signatureFiles = 0;
+        int candidates = 0;
+        int hits = 0;
         foreach (ProjectFileEntry entry in index.Entries)
         {
             if (!entry.IsSignatureCandidate || !InFolders(entry.RelativePath, folders))
@@ -306,30 +328,134 @@ public sealed class ContextPackerZeroAlloc : IDisposable
                 continue;
             }
 
-            if (!TryLoad(index.Root, entry.RelativePath, out PackSkipReason reason))
+            candidates++;
+            if (!TryGetSignature(index.Root, entry.RelativePath, generation, out string signature, out bool cached, out PackSkipReason reason))
             {
                 skipped?.Add(new PackSkippedFile(entry.RelativePath, reason));
                 continue;
             }
 
-            int before = _output.Length;
+            if (cached)
+            {
+                hits++;
+            }
+
+            if (signature.Length == 0)
+            {
+                continue; // sin API visible: no aporta nada
+            }
+
             _output.Append("### ");
             _output.Append(entry.RelativePath);
             _output.Append('\n');
-            int afterHeader = _output.Length;
-            CSharpSignatureExtractor.Extract(_file.WrittenSpan, _output, _scratch);
-            if (_output.Length == afterHeader)
+            _output.Append(signature);
+            signatureFiles++;
+        }
+
+        LastSignatureCacheHits = hits;
+        PruneSignatureCache(generation, candidates);
+        return signatureFiles;
+    }
+
+    /// <summary>
+    /// Firmas del archivo: de la caché si no cambió en disco (solo cuesta abrirlo y consultar tamaño y fecha) o
+    /// extraídas de nuevo.
+    /// </summary>
+    private bool TryGetSignature(string root, string relativePath, int generation, out string signature, out bool cached, out PackSkipReason reason)
+    {
+        signature = string.Empty;
+        cached = false;
+
+        // Ruta ya validada en una pasada anterior: se reutiliza para no repetir Path.GetFullPath y la comprobación
+        // de enlaces simbólicos (varias asignaciones y llamadas al sistema por archivo) en cada clic. Es seguro
+        // porque con esa ruta solo se consultan tamaño y fecha: el contenido nunca se lee sin volver a validar.
+        bool known = _signatureCache.TryGetValue(relativePath, out CachedSignature entry);
+        string fullPath;
+        if (known)
+        {
+            fullPath = entry.FullPath;
+        }
+        else if (!PathGuard.TryResolveInsideRoot(root, relativePath, out fullPath, out _))
+        {
+            reason = PackSkipReason.OutsideRoot;
+            return false;
+        }
+
+        try
+        {
+            using SafeFileHandle handle = File.OpenHandle(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            long length = RandomAccess.GetLength(handle);
+            DateTime lastWrite = File.GetLastWriteTimeUtc(handle);
+            if (known && entry.Length == length && entry.LastWriteUtc == lastWrite)
             {
-                _output.Truncate(before); // sin API visible: no aporta nada
+                if (entry.Generation != generation)
+                {
+                    _signatureCache[relativePath] = entry with { Generation = generation };
+                }
+
+                signature = entry.Text;
+                cached = true;
+                reason = default;
+                return true;
             }
-            else
+
+            if (known && !PathGuard.TryResolveInsideRoot(root, relativePath, out _, out _))
             {
-                signatureFiles++;
+                // El archivo cambió y ahora apunta fuera del proyecto (p. ej. sustituido por un enlace simbólico).
+                _signatureCache.Remove(relativePath);
+                reason = PackSkipReason.OutsideRoot;
+                return false;
+            }
+
+            _file.Clear();
+            if (!TryRead(handle, length, out reason))
+            {
+                _signatureCache.Remove(relativePath);
+                return false;
+            }
+
+            _signature.Clear();
+            CSharpSignatureExtractor.Extract(_file.WrittenSpan, _signature, _scratch);
+            signature = _signature.Length == 0 ? string.Empty : _signature.ToString();
+            _signatureCache[relativePath] = new CachedSignature(fullPath, length, lastWrite, signature, generation);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _signatureCache.Remove(relativePath);
+            reason = PackSkipReason.ReadError;
+            return false;
+        }
+    }
+
+    /// <summary>Quita de la caché los archivos que ya no están en el proyecto (borrados o renombrados).</summary>
+    private void PruneSignatureCache(int generation, int candidates)
+    {
+        // Con filtro por carpetas la pasada no toca todo el proyecto: solo se purga cuando sobran muchas entradas.
+        if (_signatureCache.Count <= (candidates * 2) + 64)
+        {
+            return;
+        }
+
+        List<string>? stale = null;
+        foreach ((string path, CachedSignature entry) in _signatureCache)
+        {
+            if (entry.Generation != generation)
+            {
+                (stale ??= []).Add(path);
             }
         }
 
-        return signatureFiles;
+        if (stale is not null)
+        {
+            foreach (string path in stale)
+            {
+                _signatureCache.Remove(path);
+            }
+        }
     }
+
+    private readonly record struct CachedSignature(string FullPath, long Length, DateTime LastWriteUtc, string Text, int Generation);
 
     private static string[] NormalizeFolders(IReadOnlyCollection<string>? folders)
     {
@@ -426,47 +552,7 @@ public sealed class ContextPackerZeroAlloc : IDisposable
         try
         {
             using SafeFileHandle handle = File.OpenHandle(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            long length = RandomAccess.GetLength(handle);
-            if (length > _settings.MaxFileBytes)
-            {
-                reason = PackSkipReason.ReadError;
-                return false;
-            }
-
-            int size = (int)length;
-            if (_bytes.Length < size)
-            {
-                ArrayPool<byte>.Shared.Return(_bytes);
-                _bytes = ArrayPool<byte>.Shared.Rent(size);
-            }
-
-            int total = 0;
-            while (total < size)
-            {
-                int read = RandomAccess.Read(handle, _bytes.AsSpan(total, size - total), total);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                total += read;
-            }
-
-            ReadOnlySpan<byte> bytes = _bytes.AsSpan(0, total);
-            if (bytes.Contains((byte)0))
-            {
-                reason = PackSkipReason.Binary;
-                return false;
-            }
-
-            if (bytes.StartsWith("\xEF\xBB\xBF"u8))
-            {
-                bytes = bytes[3..];
-            }
-
-            int chars = Encoding.UTF8.GetCharCount(bytes);
-            int decoded = Encoding.UTF8.GetChars(bytes, _file.GetSpan(chars));
-            _file.Advance(decoded);
+            return TryRead(handle, RandomAccess.GetLength(handle), out reason);
         }
         catch (IOException)
         {
@@ -478,7 +564,51 @@ public sealed class ContextPackerZeroAlloc : IDisposable
             reason = PackSkipReason.ReadError;
             return false;
         }
+    }
 
+    /// <summary>Lee y decodifica (UTF-8) el archivo abierto en <see cref="_file"/>, que debe estar vacío.</summary>
+    private bool TryRead(SafeFileHandle handle, long length, out PackSkipReason reason)
+    {
+        if (length > _settings.MaxFileBytes)
+        {
+            reason = PackSkipReason.ReadError;
+            return false;
+        }
+
+        int size = (int)length;
+        if (_bytes.Length < size)
+        {
+            ArrayPool<byte>.Shared.Return(_bytes);
+            _bytes = ArrayPool<byte>.Shared.Rent(size);
+        }
+
+        int total = 0;
+        while (total < size)
+        {
+            int read = RandomAccess.Read(handle, _bytes.AsSpan(total, size - total), total);
+            if (read == 0)
+            {
+                break;
+            }
+
+            total += read;
+        }
+
+        ReadOnlySpan<byte> bytes = _bytes.AsSpan(0, total);
+        if (bytes.Contains((byte)0))
+        {
+            reason = PackSkipReason.Binary;
+            return false;
+        }
+
+        if (bytes.StartsWith("\xEF\xBB\xBF"u8))
+        {
+            bytes = bytes[3..];
+        }
+
+        int chars = Encoding.UTF8.GetCharCount(bytes);
+        int decoded = Encoding.UTF8.GetChars(bytes, _file.GetSpan(chars));
+        _file.Advance(decoded);
         reason = default;
         return true;
     }

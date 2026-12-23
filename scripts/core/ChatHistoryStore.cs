@@ -55,22 +55,42 @@ public sealed partial class ChatHistoryJsonContext : JsonSerializerContext;
 /// <summary>
 /// Historial persistente por contacto en <c>user://history/&lt;contacto&gt;.json</c>.
 /// Solo guarda lo que se ve en la ventana: el contenido del proyecto nunca se copia aquí.
+/// <para>
+/// Con <c>writeDelay</c>, las escrituras se agrupan y se hacen en segundo plano: añadir un mensaje no reescribe el
+/// JSON completo (hasta 500 entradas) en el hilo de la interfaz. <see cref="Flush"/> y <see cref="Dispose"/> vuelcan
+/// lo pendiente. Sin <c>writeDelay</c> cada cambio se escribe al momento.
+/// </para>
 /// </summary>
-public sealed class ChatHistoryStore
+public sealed class ChatHistoryStore : IDisposable
 {
     public const int MaxEntries = 500;
     public const int MaxEntryChars = 64 * 1024;
 
     private readonly Lock _gate = new();
+    private readonly Lock _ioGate = new();
     private readonly string _directory;
     private readonly Dictionary<string, ChatHistory> _cache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _dirty = new(StringComparer.Ordinal);
+    private readonly TimeSpan? _writeDelay;
+    private readonly Timer? _timer;
+    private bool _disposed;
 
-    public ChatHistoryStore(string directory)
+    /// <param name="directory">Carpeta de los JSON de historial.</param>
+    /// <param name="writeDelay">Retraso para agrupar escrituras en segundo plano; <c>null</c> = escritura inmediata.</param>
+    public ChatHistoryStore(string directory, TimeSpan? writeDelay = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         _directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(_directory);
+        if (writeDelay is { } delay && delay > TimeSpan.Zero)
+        {
+            _writeDelay = delay;
+            _timer = new Timer(static state => ((ChatHistoryStore)state!).FlushFromTimer(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
     }
+
+    /// <summary>Último error de escritura en segundo plano (<c>null</c> si la última escritura fue bien).</summary>
+    public string? LastWriteError { get; private set; }
 
     public IReadOnlyList<ChatEntry> Get(string contactId)
     {
@@ -99,9 +119,10 @@ public sealed class ChatHistoryStore
                 history.Entries.RemoveRange(0, history.Entries.Count - MaxEntries);
             }
 
-            Save(history);
+            MarkDirty(history);
         }
 
+        FlushIfImmediate();
         return entry;
     }
 
@@ -112,7 +133,107 @@ public sealed class ChatHistoryStore
         {
             ChatHistory history = Load(contactId);
             history.Entries.Clear();
-            Save(history);
+            MarkDirty(history);
+        }
+
+        FlushIfImmediate();
+    }
+
+    /// <summary>Escribe ahora todo lo pendiente. Lanza si el disco falla.</summary>
+    public void Flush()
+    {
+        lock (_ioGate)
+        {
+            List<(string Id, byte[] Json)> pending = [];
+            lock (_gate)
+            {
+                foreach (string id in _dirty)
+                {
+                    if (_cache.TryGetValue(id, out ChatHistory? history))
+                    {
+                        pending.Add((id, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(history, ChatHistoryJsonContext.Default.ChatHistory)));
+                    }
+                }
+
+                _dirty.Clear();
+            }
+
+            for (int i = 0; i < pending.Count; i++)
+            {
+                try
+                {
+                    JsonConfigLoader.SaveBytesAtomic(PathFor(pending[i].Id), pending[i].Json);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Lo que no se pudo escribir sigue pendiente para el próximo intento.
+                    lock (_gate)
+                    {
+                        for (int k = i; k < pending.Count; k++)
+                        {
+                            _dirty.Add(pending[k].Id);
+                        }
+                    }
+
+                    LastWriteError = ex.Message;
+                    throw;
+                }
+            }
+
+            LastWriteError = null;
+        }
+    }
+
+    /// <summary>Vuelca lo pendiente y detiene las escrituras en segundo plano.</summary>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
+        }
+
+        _timer?.Dispose();
+        try
+        {
+            Flush();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Al cerrar no hay a quién avisar; LastWriteError conserva el motivo.
+        }
+    }
+
+    private void MarkDirty(ChatHistory history)
+    {
+        _dirty.Add(history.ContactId);
+        if (_timer is not null && _writeDelay is { } delay && !_disposed)
+        {
+            _timer.Change(delay, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private void FlushIfImmediate()
+    {
+        if (_timer is null)
+        {
+            Flush();
+        }
+    }
+
+    private void FlushFromTimer()
+    {
+        try
+        {
+            Flush();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Se reintenta con el siguiente cambio o al cerrar.
         }
     }
 
@@ -124,15 +245,39 @@ public sealed class ChatHistoryStore
             return cached;
         }
 
-        ChatHistory history = JsonConfigLoader.LoadFile(
-            PathFor(id), ChatHistoryJsonContext.Default.ChatHistory, () => new ChatHistory { ContactId = id }).Value;
+        string path = PathFor(id);
+        ConfigLoadResult<ChatHistory> result = JsonConfigLoader.LoadFile(
+            path, ChatHistoryJsonContext.Default.ChatHistory, () => new ChatHistory { ContactId = id });
+        if (result.UsedFallback && result.Error is not "not-found")
+        {
+            PreserveUnreadable(path);
+        }
+
+        ChatHistory history = result.Value;
         history.ContactId = id;
+        history.Entries ??= [];
         _cache[id] = history;
         return history;
     }
 
-    private void Save(ChatHistory history) =>
-        JsonConfigLoader.SaveFileAtomic(PathFor(history.ContactId), history, ChatHistoryJsonContext.Default.ChatHistory);
+    /// <summary>
+    /// Un historial ilegible (JSON dañado) se conserva como <c>.corrupt</c> antes de que el siguiente guardado lo
+    /// sobrescriba con uno vacío.
+    /// </summary>
+    private static void PreserveUnreadable(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Copy(path, path + ".corrupt", overwrite: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Mejor esfuerzo.
+        }
+    }
 
     private string PathFor(string safeId) => Path.Combine(_directory, safeId + ".json");
 

@@ -45,6 +45,12 @@ public partial class DiffCardController : PanelContainer
 
     public PatchTransaction? Transaction { get; set; }
 
+    /// <summary>
+    /// El último intento falló pero dejó el disco como estaba (p. ej. compilación fallida con rollback): se puede
+    /// volver a pulsar "Aplicar todo", por ejemplo desmarcando la compilación.
+    /// </summary>
+    public bool CanRetry { get; set; }
+
     public bool BuildAfterApply => _build.ButtonPressed;
 
     public override void _Ready()
@@ -94,6 +100,14 @@ public partial class DiffCardController : PanelContainer
 
     public override void _Notification(int what)
     {
+        if (what == NotificationPredelete)
+        {
+            // La tarjeta sale del hilo (cambio de contacto o de proyecto, reinicio del chat, cierre): se sueltan el
+            // contenido de los archivos y las copias .bak, que de otro modo quedaban huérfanas en el disco.
+            ReleaseResources();
+            return;
+        }
+
         // Tema o idioma nuevos: se repinta la vista previa conservando el estado de la tarjeta.
         if ((what == NotificationThemeChanged || what == NotificationTranslationChanged) && _plan is not null && _files is not null)
         {
@@ -115,6 +129,14 @@ public partial class DiffCardController : PanelContainer
         _build.ButtonPressed = buildAfterApply;
         Render();
         SetState(plan.IsValid ? CardState.Preview : CardState.Failed, plan.IsValid ? null : TranslationServer.Translate("PATCH_INVALID"));
+    }
+
+    /// <summary>Libera el contenido del plan y borra las copias de seguridad. La vista previa sigue visible.</summary>
+    public void ReleaseResources()
+    {
+        Transaction?.Dispose();
+        Transaction = null;
+        _plan?.Release();
     }
 
     private void Render()
@@ -146,10 +168,11 @@ public partial class DiffCardController : PanelContainer
     {
         _state = state;
         _message = message;
-        _apply.Disabled = state != CardState.Preview || _plan is null || !_plan.IsValid;
+        bool canApply = (state == CardState.Preview || (state == CardState.Failed && CanRetry)) && _plan is not null && _plan.IsValid;
+        _apply.Disabled = !canApply;
         _undo.Disabled = state != CardState.Applied || Transaction is null;
-        _discard.Disabled = state is CardState.Applying or CardState.Discarded;
-        _build.Disabled = state != CardState.Preview;
+        _discard.Disabled = state is CardState.Applying or CardState.Discarded or CardState.Applied or CardState.Undone;
+        _build.Disabled = !canApply;
 
         _status.Visible = !string.IsNullOrEmpty(message);
         _status.Text = message ?? string.Empty;
