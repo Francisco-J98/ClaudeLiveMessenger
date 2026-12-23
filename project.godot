@@ -19,8 +19,8 @@ run/low_processor_mode=true
 
 window/size/viewport_width=420
 window/size/viewport_height=780
-window/stretch/aspect="expand"
 window/subwindows/embed_subwindows=false
+window/stretch/aspect="expand"
 
 [dotnet]
 
